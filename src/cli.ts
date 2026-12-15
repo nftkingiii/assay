@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { runInit } from "./init.js";
 import { runRecord } from "./record.js";
+import { writeReport } from "./report.js";
 import { runSummary } from "./summary.js";
 import { runTestsForTurn } from "./worker.js";
 import { gitRoot } from "./git.js";
@@ -11,6 +12,7 @@ Usage:
   assay init --test "<command>"   Set up .assay config, prices and the Stop hook in this repo
   assay record                    Record the turn that just ended (called by the Stop hook)
   assay summary                   Per-model table: pass rate, breaks, rework cost, cost per passing change
+  assay report [--open]           Write a self-contained HTML report to .assay/report.html
   assay test-turn <n> [--checkpoint]
                                   Run the test command for turn n (internal; --checkpoint
                                   tests that turn's saved tree instead of the working tree)
@@ -29,6 +31,13 @@ async function main(): Promise<void> {
     case "summary": {
       const root = gitRoot(process.cwd()) ?? process.cwd();
       console.log(runSummary(root));
+      return;
+    }
+    case "report": {
+      const root = gitRoot(process.cwd()) ?? process.cwd();
+      const { path } = writeReport(root, rest.includes("--open"));
+      console.log(`Report written to ${path}`);
+      console.log("Costs in the report are list-price estimates.");
       return;
     }
     case "test-turn": {
