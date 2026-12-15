@@ -226,6 +226,22 @@ test("unknown costs say unknown and model names are escaped", () => {
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 });
 
+test("a missing price shows unknown in the figure; no passing change shows n/a", () => {
+  const unknown = buildReport(
+    [makeRow(1, { ...changed(), model: "mystery-1", tokens: millionInput, tests: testResult("pass") })],
+    prices,
+    now,
+  );
+  assert.match(unknown, /<span class="fig-num">unknown<\/span>/);
+
+  const noPass = buildReport(
+    [makeRow(1, { ...changed(), model: "mystery-1", tokens: millionInput, tests: testResult("fail") })],
+    prices,
+    now,
+  );
+  assert.match(noPass, /<span class="fig-num">n\/a<\/span>/);
+});
+
 test("a missing price file is stated plainly", () => {
   const html = buildReport(ledgerWithBreak(), null, now);
   assert.match(html, /No price file found/);

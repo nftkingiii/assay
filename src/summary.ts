@@ -149,6 +149,13 @@ function passRateText(stats: ModelStats): string {
   return stats.passRate === null ? "n/a" : `${Math.round(stats.passRate * 100)}%`;
 }
 
+/** "n/a" only when there is no passing change; a missing price is "unknown". */
+function perChangeText(stats: ModelStats): string {
+  if (stats.passedChanges === 0) return "n/a";
+  if (stats.costPerPassingChange === null) return "unknown";
+  return formatUsd(stats.costPerPassingChange);
+}
+
 const RED = "\u001b[31m";
 const RESET = "\u001b[0m";
 
@@ -190,7 +197,7 @@ export function formatSummary(summary: Summary, options: SummaryFormatOptions = 
     passRateText(stats),
     breaksText(stats.breaks),
     stats.breaks === 0 ? "n/a" : formatUsd(stats.reworkCost),
-    stats.costPerPassingChange === null ? "n/a" : formatUsd(stats.costPerPassingChange),
+    perChangeText(stats),
   ]);
   const totalsRow = [
     summary.totals.model,
@@ -199,9 +206,7 @@ export function formatSummary(summary: Summary, options: SummaryFormatOptions = 
     passRateText(summary.totals),
     breaksText(summary.totals.breaks),
     summary.totals.breaks === 0 ? "n/a" : formatUsd(summary.totals.reworkCost),
-    summary.totals.costPerPassingChange === null
-      ? "n/a"
-      : formatUsd(summary.totals.costPerPassingChange),
+    perChangeText(summary.totals),
   ];
   const all = [...body, totalsRow];
 

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, copyFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { gitRoot } from "./git.js";
+import { packageDefaultPricesPath } from "./prices.js";
 
 function readFlagValue(args: string[], flag: string): string | null {
   const index = args.indexOf(flag);
@@ -65,12 +66,12 @@ export function init(args: string[], options: InitOptions = {}): string[] {
   const pricesPath = join(assayDir, "prices.json");
   let pricesNote = "kept the existing .assay/prices.json";
   if (!existsSync(pricesPath)) {
-    const defaultPrices = join(dirname(cliPath), "..", "prices.default.json");
+    const defaultPrices = packageDefaultPricesPath();
     if (existsSync(defaultPrices)) {
       copyFileSync(defaultPrices, pricesPath);
-      pricesNote = "copied prices.default.json to .assay/prices.json (edit it to add models or newer prices)";
+      pricesNote = "copied the package price table to .assay/prices.json (edit it to add models or newer prices)";
     } else {
-      pricesNote = "no prices.default.json found next to the CLI; costs will be unknown until .assay/prices.json exists";
+      pricesNote = "no packaged price table found; costs will be unknown until .assay/prices.json exists";
     }
   }
 

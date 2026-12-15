@@ -6,6 +6,7 @@
   "notes": [
     "Assay costs are list-price estimates, not invoices.",
     "Cache writes are priced at the input rate; Fireworks lists no separate cache-write rate for these models.",
+    "Model ids and rates were checked against `nexus claude usage --json`, whose rate source is https://docs.fireworks.ai/serverless/pricing.",
     "Only model ids observed in a transcript are listed. An id missing here is reported as unknown, never as zero."
   ],
   "models": {
@@ -13,6 +14,11 @@
       "input": 0.3,
       "cachedInput": 0.006,
       "output": 1.2
+    },
+    "glm-5p3": {
+      "input": 1.4,
+      "cachedInput": 0.26,
+      "output": 4.4
     },
     "glm-5p3-flash": {
       "input": 0.15,

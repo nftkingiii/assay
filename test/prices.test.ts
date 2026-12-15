@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { costOf, formatUsd, loadPrices } from "../src/prices.js";
+import { costOf, formatUsd, loadPrices, packageDefaultPricesPath } from "../src/prices.js";
 import type { PricesFile } from "../src/prices.js";
 
 const prices: PricesFile = {
@@ -49,7 +49,6 @@ test("a missing price file makes every cost unknown", () => {
 test("loadPrices prefers .assay/prices.json and falls back to prices.default.json", () => {
   const dir = mkdtempSync(join(tmpdir(), "assay-prices-test-"));
   try {
-    assert.equal(loadPrices(dir), null);
     writeFileSync(join(dir, "prices.default.json"), JSON.stringify(prices));
     const fallback = loadPrices(dir);
     assert.equal(fallback?.models["glm-5p3-flash"]?.input, 0.15);
@@ -65,11 +64,34 @@ test("loadPrices prefers .assay/prices.json and falls back to prices.default.jso
   }
 });
 
-test("loadPrices ignores a malformed price file", () => {
+test("loadPrices falls back to the price table shipped with the package", () => {
+  const dir = mkdtempSync(join(tmpdir(), "assay-prices-test-"));
+  try {
+    // No price files in the measured repo at all.
+    const shipped = loadPrices(dir);
+    assert.ok(shipped !== null, "the package table is found without a repo copy");
+    assert.deepEqual(shipped.models["glm-5p3"], { input: 1.4, cachedInput: 0.26, output: 4.4 });
+    assert.ok(shipped.models["glm-5p3-flash"]);
+    assert.ok(shipped.models["deepseek-v4p1-flash-1017-ultrafast"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the package default is resolved next to the module, not the measured repo", () => {
+  const path = packageDefaultPricesPath();
+  assert.ok(path.endsWith("prices.default.json"));
+  assert.ok(existsSync(path), `expected ${path} to exist`);
+  assert.doesNotMatch(path, /^\/tmp/);
+});
+
+test("loadPrices skips a malformed repo price file and uses the packaged table", () => {
   const dir = mkdtempSync(join(tmpdir(), "assay-prices-test-"));
   try {
     writeFileSync(join(dir, "prices.default.json"), "{not json");
-    assert.equal(loadPrices(dir), null);
+    const shipped = loadPrices(dir);
+    assert.ok(shipped !== null);
+    assert.ok(shipped.models["glm-5p3"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

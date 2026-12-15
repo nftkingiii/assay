@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Tokens } from "./transcript.js";
 
 export interface ModelPrice {
@@ -53,12 +54,25 @@ function parsePrices(raw: string): PricesFile | null {
 }
 
 /**
- * Load .assay/prices.json, falling back to the shipped prices.default.json.
- * Returns null when neither exists, so every cost becomes "unknown" rather
- * than a made-up number.
+ * The price table shipped with the assay package, found next to the running
+ * module (dist/prices.js or src/prices.ts) rather than in the measured repo.
+ */
+export function packageDefaultPricesPath(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), "..", "prices.default.json");
+}
+
+/**
+ * Load .assay/prices.json from the measured repo first, then a repo-level
+ * prices.default.json, then the table shipped with the assay package. Returns
+ * null when none exists, so every cost becomes "unknown" rather than a
+ * made-up number.
  */
 export function loadPrices(root: string): PricesFile | null {
-  const candidates = [join(root, ".assay", "prices.json"), join(root, "prices.default.json")];
+  const candidates = [
+    join(root, ".assay", "prices.json"),
+    join(root, "prices.default.json"),
+    packageDefaultPricesPath(),
+  ];
   for (const path of candidates) {
     if (!existsSync(path)) continue;
     const parsed = parsePrices(readFileSync(path, "utf8"));

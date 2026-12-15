@@ -90,6 +90,25 @@ test("colour is off by default and on only when asked", () => {
   assert.match(formatSummary(summary, { color: true }), /\u001b\[31m.*BROKE/);
 });
 
+test("a missing price prints unknown, while no passing change prints n/a", () => {
+  const unknown = formatSummary(
+    summarize(
+      [makeRow(1, { ...changed(), model: "mystery-1", tokens: millionInput, tests: testResult("pass") })],
+      prices,
+    ),
+  );
+  assert.match(unknown, /unknown/);
+
+  const noPass = formatSummary(
+    summarize(
+      [makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("not run (no change)") })],
+      prices,
+    ),
+  );
+  assert.match(noPass, /n\/a/);
+  assert.doesNotMatch(noPass, /unknown/);
+});
+
 test("backfilled turns are listed", () => {
   const rows = [
     makeRow(1, { ...changed(), tests: testResult("pass"), backfilled: true }),

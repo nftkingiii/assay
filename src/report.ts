@@ -74,6 +74,13 @@ function answerSentence(summary: Summary): string {
   return parts.join(" ");
 }
 
+/** "n/a" only when there is no passing change; a missing price is "unknown". */
+function perChangeText(stats: ModelStats): string {
+  if (stats.passedChanges === 0) return "n/a";
+  if (stats.costPerPassingChange === null) return "unknown";
+  return formatUsd(stats.costPerPassingChange);
+}
+
 function figure(value: string, label: string): string {
   return `<div class="figure"><span class="fig-num">${esc(value)}</span><span class="fig-label">${esc(label)}</span></div>`;
 }
@@ -89,12 +96,7 @@ function verdictStamp(summary: Summary): string {
         "pass rate after change",
       )}
       ${figure(String(summary.totals.breaks), "breaks")}
-      ${figure(
-        summary.totals.costPerPassingChange === null
-          ? "n/a"
-          : formatUsd(summary.totals.costPerPassingChange),
-        "cost per passing change",
-      )}
+      ${figure(perChangeText(summary.totals), "cost per passing change")}
     </div>`;
   return `<section class="stamp" aria-labelledby="answer">
     <h2 id="answer" class="sr-only">The answer</h2>
@@ -116,8 +118,6 @@ function modelTable(summary: Summary): string {
   const cell = (stats: ModelStats): string => {
     const rate = stats.passRate === null ? "n/a" : `${Math.round(stats.passRate * 100)}%`;
     const rework = stats.breaks === 0 ? "n/a" : formatUsd(stats.reworkCost);
-    const perChange =
-      stats.costPerPassingChange === null ? "n/a" : formatUsd(stats.costPerPassingChange);
     return `<tr>
       <th scope="row">${esc(stats.model)}</th>
       <td class="num">${stats.turns}</td>
@@ -125,7 +125,7 @@ function modelTable(summary: Summary): string {
       <td class="num">${rate}</td>
       <td class="num">${stats.breaks}</td>
       <td class="num">${rework}</td>
-      <td class="num">${perChange}</td>
+      <td class="num">${perChangeText(stats)}</td>
     </tr>`;
   };
   return `<div class="table-wrap">
@@ -140,7 +140,7 @@ function modelTable(summary: Summary): string {
         `<td class="num">${summary.totals.passRate === null ? "n/a" : `${Math.round(summary.totals.passRate * 100)}%`}</td>`,
         `<td class="num">${summary.totals.breaks}</td>`,
         `<td class="num">${summary.totals.breaks === 0 ? "n/a" : formatUsd(summary.totals.reworkCost)}</td>`,
-        `<td class="num">${summary.totals.costPerPassingChange === null ? "n/a" : formatUsd(summary.totals.costPerPassingChange)}</td>`,
+        `<td class="num">${perChangeText(summary.totals)}</td>`,
       ].join("")}</tr>
     </tbody>
   </table>
