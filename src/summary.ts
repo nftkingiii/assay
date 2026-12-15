@@ -262,3 +262,81 @@ export function runSummary(root: string, options: SummaryFormatOptions = {}): st
   const label = readConfig(root)?.label ?? null;
   return formatSummary(summarize(rows, loadPrices(root)), { ...options, label });
 }
+
+export interface SummaryJsonModel {
+  model: string;
+  turns: number;
+  changes: number;
+  testedChanges: number;
+  passedChanges: number;
+  /** Fraction of tested changes that passed, or null when none were tested. */
+  passRate: number | null;
+  breaks: number;
+  /** USD list-price estimate, or null when unknown. */
+  reworkCost: number | null;
+  totalCost: number | null;
+  costPerPassingChange: number | null;
+}
+
+export interface SummaryJson {
+  estimate: "list-price estimate";
+  generatedAt: string;
+  label: string | null;
+  prices: { source: string; url: string; readDate: string; unit: string } | null;
+  models: SummaryJsonModel[];
+  totals: SummaryJsonModel;
+  pendingTurns: number[];
+  backfilledTurns: number[];
+}
+
+function modelJson(stats: ModelStats): SummaryJsonModel {
+  return {
+    model: stats.model,
+    turns: stats.turns,
+    changes: stats.changes,
+    testedChanges: stats.testedChanges,
+    passedChanges: stats.passedChanges,
+    passRate: stats.passRate,
+    breaks: stats.breaks,
+    reworkCost: stats.reworkCost,
+    totalCost: stats.totalCost,
+    costPerPassingChange: stats.costPerPassingChange,
+  };
+}
+
+export interface SummaryJsonOptions {
+  label?: string | null;
+  generatedAt?: Date;
+}
+
+/**
+ * Machine-readable form of the summary. Costs are USD floats or null when the
+ * model's price is unknown; null never means zero.
+ */
+export function summaryToJson(summary: Summary, options: SummaryJsonOptions = {}): SummaryJson {
+  return {
+    estimate: "list-price estimate",
+    generatedAt: (options.generatedAt ?? new Date()).toISOString(),
+    label: options.label ?? null,
+    prices:
+      summary.prices === null
+        ? null
+        : {
+            source: summary.prices.source,
+            url: summary.prices.url,
+            readDate: summary.prices.readDate,
+            unit: summary.prices.unit,
+          },
+    models: summary.models.map(modelJson),
+    totals: modelJson(summary.totals),
+    pendingTurns: summary.pendingTurns,
+    backfilledTurns: summary.backfilledTurns,
+  };
+}
+
+export function runSummaryJson(root: string): string {
+  const rows = readRows(join(root, ".assay", "ledger.jsonl"));
+  const label = readConfig(root)?.label ?? null;
+  const json = summaryToJson(summarize(rows, loadPrices(root)), { label });
+  return JSON.stringify(json, null, 2);
+}

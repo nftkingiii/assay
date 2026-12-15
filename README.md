@@ -44,12 +44,60 @@ Then code as usual. After each turn:
 
 ```bash
 assay summary          # per-model table
+assay summary --json   # the same numbers as JSON, for CI
 assay report [--open]  # self-contained HTML report at .assay/report.html
 assay explain <turn>   # ask Nexus Auto why a turn broke the tests
 ```
 
 `assay explain` needs `FIREWORKS_API_KEY` in your shell. Without it the command
 prints `Set FIREWORKS_API_KEY to use explain` and exits 0.
+
+### In CI
+
+`assay summary --json` prints one JSON object and nothing else (example values):
+
+```json
+{
+  "estimate": "list-price estimate",
+  "generatedAt": "2026-12-15T12:00:00.000Z",
+  "label": "Scripted demo: six prompts from docs/demo-script.md.",
+  "prices": { "source": "...", "url": "...", "readDate": "2026-12-15", "unit": "USD per 1M tokens" },
+  "models": [
+    {
+      "model": "glm-5p3-flash",
+      "turns": 4,
+      "changes": 3,
+      "testedChanges": 3,
+      "passedChanges": 3,
+      "passRate": 1,
+      "breaks": 0,
+      "reworkCost": null,
+      "totalCost": 0.12,
+      "costPerPassingChange": 0.04
+    }
+  ],
+  "totals": {
+    "model": "Total",
+    "turns": 4,
+    "changes": 3,
+    "testedChanges": 3,
+    "passedChanges": 3,
+    "passRate": 1,
+    "breaks": 0,
+    "reworkCost": null,
+    "totalCost": 0.12,
+    "costPerPassingChange": 0.04
+  },
+  "pendingTurns": [],
+  "backfilledTurns": []
+}
+```
+
+Costs are USD floats and `null` when the model's price is unknown or there is
+no passing change; `null` never means zero. `passRate` is a fraction or `null`
+when no change was tested. `reworkCost` is `null` when there were no breaks.
+Gate on `totals.breaks`, `totals.passRate` or `totals.costPerPassingChange` as
+your CI needs.
 
 ## Model settings
 

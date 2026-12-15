@@ -3,7 +3,7 @@ import { runInit } from "./init.js";
 import { explainTurn } from "./explain.js";
 import { runRecord } from "./record.js";
 import { writeReport } from "./report.js";
-import { runSummary } from "./summary.js";
+import { runSummary, runSummaryJson } from "./summary.js";
 import { runTestsForTurn } from "./worker.js";
 import { gitRoot } from "./git.js";
 
@@ -13,7 +13,7 @@ Usage:
   assay init --test "<command>" [--label "<note>"]
                                   Set up .assay config, prices and the Stop hook in this repo
   assay record                    Record the turn that just ended (called by the Stop hook)
-  assay summary                   Per-model table: pass rate, breaks, rework cost, cost per passing change
+  assay summary [--json]          Per-model table, or the same numbers as JSON for CI
   assay report [--open]           Write a self-contained HTML report to .assay/report.html
   assay explain <turn>            Ask Nexus Auto why a turn broke the tests (needs FIREWORKS_API_KEY)
   assay test-turn <n> [--checkpoint]
@@ -33,6 +33,10 @@ async function main(): Promise<void> {
       return;
     case "summary": {
       const root = gitRoot(process.cwd()) ?? process.cwd();
+      if (rest.includes("--json")) {
+        console.log(runSummaryJson(root));
+        return;
+      }
       const color = process.stdout.isTTY === true && process.env["NO_COLOR"] === undefined;
       console.log(runSummary(root, { color }));
       return;

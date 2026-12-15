@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatSummary, summarize } from "../src/summary.js";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { formatSummary, summarize, summaryToJson } from "../src/summary.js";
+import { appendRow } from "../src/ledger.js";
 import type { PricesFile } from "../src/prices.js";
 import { changed, makeRow, testResult } from "./helpers.js";
 
@@ -112,6 +118,84 @@ test("a missing price prints unknown, while no passing change prints n/a", () =>
 test("the config label appears under the summary title", () => {
   const text = formatSummary(summarize([], prices), { label: "Seeded demo: dictated code" });
   assert.equal(text.split("\n")[1], "Seeded demo: dictated code");
+});
+
+test("--json carries the same per-model numbers as the table", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") }),
+    makeRow(2, { ...changed(), tokens: millionInput, tests: testResult("fail") }),
+    makeRow(3, { ...changed(), tokens: millionInput, tests: testResult("pass"), backfilled: true }),
+  ];
+  const json = summaryToJson(summarize(rows, prices), {
+    label: "CI run",
+    generatedAt: new Date("2026-12-15T12:00:00.000Z"),
+  });
+
+  assert.equal(json.estimate, "list-price estimate");
+  assert.equal(json.generatedAt, "2026-12-15T12:00:00.000Z");
+  assert.equal(json.label, "CI run");
+  assert.equal(json.prices?.readDate, "2026-12-15");
+  assert.equal(json.models.length, 1);
+  const model = json.models[0]!;
+  assert.equal(model.model, "glm-5p3-flash");
+  assert.equal(model.turns, 3);
+  assert.equal(model.changes, 3);
+  assert.equal(model.testedChanges, 3);
+  assert.equal(model.passedChanges, 2);
+  assert.equal(model.passRate, 2 / 3);
+  assert.equal(model.breaks, 1);
+  assert.equal(model.reworkCost, 1);
+  assert.equal(model.totalCost, 3);
+  assert.equal(model.costPerPassingChange, 1.5);
+  assert.equal(json.totals.turns, 3);
+  assert.deepEqual(json.backfilledTurns, [3]);
+  assert.deepEqual(json.pendingTurns, []);
+});
+
+test("--json uses null for unknown prices and unknown pass rates", () => {
+  const rows = [
+    makeRow(1, {
+      ...changed(),
+      model: "mystery-1",
+      tokens: millionInput,
+      tests: testResult("pass"),
+    }),
+  ];
+  const json = summaryToJson(summarize(rows, prices));
+  const model = json.models[0]!;
+  assert.equal(model.costPerPassingChange, null);
+  assert.equal(model.totalCost, null);
+  assert.equal(model.reworkCost, null);
+  assert.equal(summaryToJson(summarize(rows, null)).prices, null);
+  assert.equal(summaryToJson(summarize([], prices)).models.length, 0);
+});
+
+test("assay summary --json prints parseable JSON from the CLI", () => {
+  const dir = mkdtempSync(join(tmpdir(), "assay-json-test-"));
+  try {
+    mkdirSync(join(dir, ".assay"));
+    appendRow(
+      join(dir, ".assay", "ledger.jsonl"),
+      makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") }),
+    );
+    writeFileSync(
+      join(dir, ".assay", "config.json"),
+      JSON.stringify({ testCommand: "npm test", timeoutSec: 300, label: "CI" }),
+    );
+    writeFileSync(join(dir, ".assay", "prices.json"), JSON.stringify(prices));
+
+    const cliPath = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js");
+    const result = spawnSync(process.execPath, [cliPath, "summary", "--json"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const parsed = JSON.parse(result.stdout) as { label: string; models: Array<{ turns: number }> };
+    assert.equal(parsed.label, "CI");
+    assert.equal(parsed.models[0]?.turns, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("backfilled turns are listed", () => {
