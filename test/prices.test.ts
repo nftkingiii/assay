@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { costOf, formatUsd, loadPrices, packageDefaultPricesPath } from "../src/prices.js";
 import type { PricesFile } from "../src/prices.js";
 
@@ -82,7 +83,10 @@ test("the package default is resolved next to the module, not the measured repo"
   const path = packageDefaultPricesPath();
   assert.ok(path.endsWith("prices.default.json"));
   assert.ok(existsSync(path), `expected ${path} to exist`);
-  assert.doesNotMatch(path, /^\/tmp/);
+  // Same directory layout from src or dist: the package root, whatever the
+  // checkout location is.
+  const here = dirname(fileURLToPath(import.meta.url));
+  assert.equal(path, join(here, "..", "prices.default.json"));
 });
 
 test("loadPrices skips a malformed repo price file and uses the packaged table", () => {
