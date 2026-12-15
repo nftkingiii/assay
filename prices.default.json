@@ -7,6 +7,7 @@
     "Assay costs are list-price estimates, not invoices.",
     "Cache writes are priced at the input rate; Fireworks lists no separate cache-write rate for these models.",
     "Model ids and rates were checked against `nexus claude usage --json`, whose rate source is https://docs.fireworks.ai/serverless/pricing.",
+    "deepseek-v4p1-flash-1214-ultrafast is deliberately absent: on 2026-12-15 `nexus claude usage --json` reported priced: false with no rates, and the Fireworks pricing page had no 1214 row. Its price is unknown, not copied from the 1017 model.",
     "Only model ids observed in a transcript are listed. An id missing here is reported as unknown, never as zero."
   ],
   "models": {

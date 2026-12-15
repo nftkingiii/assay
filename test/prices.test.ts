@@ -79,6 +79,31 @@ test("loadPrices falls back to the price table shipped with the package", () => 
   }
 });
 
+test("deepseek-v4p1-flash-1214-ultrafast is left unpriced until a source lists it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "assay-prices-test-"));
+  try {
+    const shipped = loadPrices(dir);
+    assert.ok(shipped !== null);
+    assert.equal(shipped.models["deepseek-v4p1-flash-1214-ultrafast"], undefined);
+    assert.equal(
+      costOf(
+        { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 },
+        "deepseek-v4p1-flash-1214-ultrafast",
+        shipped,
+      ),
+      null,
+    );
+    // The 1017 model keeps its own price.
+    assert.deepEqual(shipped.models["deepseek-v4p1-flash-1017-ultrafast"], {
+      input: 0.3,
+      cachedInput: 0.006,
+      output: 1.2,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the package default is resolved next to the module, not the measured repo", () => {
   const path = packageDefaultPricesPath();
   assert.ok(path.endsWith("prices.default.json"));
