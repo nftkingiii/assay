@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runInit } from "./init.js";
+import { explainTurn } from "./explain.js";
 import { runRecord } from "./record.js";
 import { writeReport } from "./report.js";
 import { runSummary } from "./summary.js";
@@ -13,6 +14,7 @@ Usage:
   assay record                    Record the turn that just ended (called by the Stop hook)
   assay summary                   Per-model table: pass rate, breaks, rework cost, cost per passing change
   assay report [--open]           Write a self-contained HTML report to .assay/report.html
+  assay explain <turn>            Ask Nexus Auto why a turn broke the tests (needs FIREWORKS_API_KEY)
   assay test-turn <n> [--checkpoint]
                                   Run the test command for turn n (internal; --checkpoint
                                   tests that turn's saved tree instead of the working tree)
@@ -38,6 +40,30 @@ async function main(): Promise<void> {
       const { path } = writeReport(root, rest.includes("--open"));
       console.log(`Report written to ${path}`);
       console.log("Costs in the report are list-price estimates.");
+      return;
+    }
+    case "explain": {
+      const turn = Number.parseInt(rest[0] ?? "", 10);
+      if (!Number.isFinite(turn)) {
+        console.error("Usage: assay explain <turn>");
+        process.exitCode = 1;
+        return;
+      }
+      const apiKey = process.env["FIREWORKS_API_KEY"];
+      if (apiKey === undefined || apiKey === "") {
+        console.log("Set FIREWORKS_API_KEY to use explain");
+        return;
+      }
+      const root = gitRoot(process.cwd()) ?? process.cwd();
+      try {
+        const { answer } = await explainTurn(root, turn, apiKey);
+        console.log(answer.text);
+        console.log("");
+        console.log(`Answered by ${answer.model}`);
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      }
       return;
     }
     case "test-turn": {

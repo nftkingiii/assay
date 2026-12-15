@@ -46,6 +46,8 @@ export interface LedgerRow {
   checkpoint: { commit: string; tree: string } | null;
   lastUuid: string;
   transcriptPath: string;
+  /** Set by `assay explain`: the three-line answer and the model that wrote it. */
+  explain?: { text: string; model: string; at: string };
 }
 
 /** Normalise the legacy string form of `tests` into a TestResult. */
