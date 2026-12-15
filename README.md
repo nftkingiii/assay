@@ -106,10 +106,18 @@ found. Unknown is never reported as zero. Add the model to
 - **Real:** the dogfood ledger. Assay was built in a Claude Code session on
   Nexus Auto and recorded its own turns; the rows in `.assay/ledger.jsonl` come
   from those real sessions.
-- **Seeded:** `examples/tiny-api` is a small date and money module written for
-  the demo, and `docs/demo-script.md` asks for a change to `addMonths` that
-  looks like a simplification and breaks the month-end test on purpose. The
-  demo ledger is a demonstration, not organic usage.
+- **Scripted run:** `~/tiny-api-demo` is the six-prompt run from
+  `docs/demo-script.md`. Prompt 4 was written to break the month-end test, but
+  it did not: DeepSeek's simplification kept the month-end clamp, and the tests
+  stayed green. That outcome is a real result of the run, not an edited one.
+- **Seeded break:** `~/tiny-api-seeded` is a second run in which the risky
+  `addMonths` code was dictated word for word in the prompt, so the turn fails
+  the month-end test and the next turn fixes it. This break is seeded: it was
+  caused by the dictated code, not chosen by the model. It shows what Assay
+  flags when a change really does break the tests.
+
+`examples/tiny-api` is the small date and money module both runs used; it was
+written for the demo, not organically.
 
 ## Limitations
 
