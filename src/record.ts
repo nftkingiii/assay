@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
-import { createCheckpoint, diffCheckpoints, gitRoot, headCommit, isGitRepo } from "./git.js";
+import { baselineCommit, createCheckpoint, diffCheckpoints, gitRoot, headCommit, isGitRepo } from "./git.js";
 import {
   appendRow,
   lastRowForSession,
@@ -63,9 +63,10 @@ function recordTurn(hook: HookInput, root: string): void {
   let linesRemoved = 0;
   if (isGitRepo(root)) {
     checkpoint = createCheckpoint(root, turn, previousCheckpoint);
-    // Without an earlier checkpoint, compare against HEAD so files that were
-    // already committed before assay was set up are not counted as changes.
-    const baseline = previousCheckpoint ?? headCommit(root);
+    // Without an earlier checkpoint, compare against init's baseline or HEAD so
+    // files committed before assay was set up and init's own edits are not
+    // counted as changes.
+    const baseline = previousCheckpoint ?? baselineCommit(root) ?? headCommit(root);
     const diff = diffCheckpoints(root, baseline, checkpoint.commit);
     files = diff.files;
     linesAdded = diff.linesAdded;

@@ -43,6 +43,16 @@ export function headCommit(cwd: string): string | null {
   }
 }
 
+/** The checkpoint `assay init` took after writing its own files, if any. */
+export function baselineCommit(cwd: string): string | null {
+  try {
+    const commit = git(cwd, ["rev-parse", "--verify", "refs/assay/0"]);
+    return commit === "" ? null : commit;
+  } catch {
+    return null;
+  }
+}
+
 export interface Checkpoint {
   commit: string;
   tree: string;
@@ -54,14 +64,19 @@ export interface Checkpoint {
  * working tree. The index is built in a temporary file, so the user's own
  * staging area is never modified.
  */
-export function createCheckpoint(cwd: string, turn: number, parentCommit: string | null): Checkpoint {
+export function createCheckpoint(
+  cwd: string,
+  turn: number,
+  parentCommit: string | null,
+  message = `assay turn ${turn}`,
+): Checkpoint {
   const dir = mkdtempSync(join(tmpdir(), "assay-index-"));
   const indexFile = join(dir, "index");
   try {
     const env = { GIT_INDEX_FILE: indexFile };
     git(cwd, ["add", "-A"], env);
     const tree = git(cwd, ["write-tree"], env);
-    const commitArgs = ["commit-tree", tree, "-m", `assay turn ${turn}`];
+    const commitArgs = ["commit-tree", tree, "-m", message];
     if (parentCommit !== null) commitArgs.push("-p", parentCommit);
     const commit = git(cwd, commitArgs);
     git(cwd, ["update-ref", `refs/assay/${turn}`, commit]);

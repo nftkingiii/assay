@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCheckpoint, diffCheckpoints, gitRoot } from "../src/git.js";
+import { baselineCommit, createCheckpoint, diffCheckpoints, gitRoot } from "../src/git.js";
 
 function makeTempRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), "assay-git-test-"));
@@ -40,6 +40,17 @@ test("checkpoints capture tracked and untracked files without touching the index
     );
     assert.equal(diff.linesAdded, 7);
     assert.equal(diff.linesRemoved, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("baselineCommit returns the refs/assay/0 checkpoint once taken", () => {
+  const dir = makeTempRepo();
+  try {
+    assert.equal(baselineCommit(dir), null);
+    const checkpoint = createCheckpoint(dir, 0, null, "assay baseline (after init)");
+    assert.equal(baselineCommit(dir), checkpoint.commit);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

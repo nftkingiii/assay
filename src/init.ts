@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, copyFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { gitRoot } from "./git.js";
+import { createCheckpoint, gitRoot, isGitRepo } from "./git.js";
 import { packageDefaultPricesPath } from "./prices.js";
 import { isAssayRecordHook } from "./hooks.js";
 
@@ -133,12 +133,26 @@ export function init(args: string[], options: InitOptions = {}): string[] {
   mergeGitignoreLine(root, ".claude/settings.local.json");
   mergeGitignoreLine(root, ".assay/");
 
+  // Baseline checkpoint after init's own edits, so the first recorded turn
+  // counts only the model's changes and not the .gitignore lines init added.
+  let baselineNote = "baseline: none (not a git repo)";
+  if (isGitRepo(root)) {
+    try {
+      createCheckpoint(root, 0, null, "assay baseline (after init)");
+      baselineNote = "baseline: refs/assay/0 taken after init's files were written";
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      baselineNote = `baseline: could not be taken (${message}); the first turn will diff against HEAD`;
+    }
+  }
+
   return [
     `Assay initialised in ${root}`,
     `  config: ${join(".assay", "config.json")} (test command: ${testCommand}, timeout ${config["timeoutSec"]}s)`,
     ...(typeof config["label"] === "string" ? [`  label:  ${config["label"]}`] : []),
     `  prices: ${pricesNote}`,
     `  hook:   ${join(".claude", "settings.local.json")} Stop -> ${command}`,
+    `  ${baselineNote}`,
     `The hook records a ledger row after every Claude Code turn in this repo.`,
   ];
 }

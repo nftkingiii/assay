@@ -96,6 +96,43 @@ test("record on a turn with no file changes marks tests not run and starts no wo
   }
 });
 
+test("the first turn after init does not count init's own .gitignore edit", () => {
+  const dir = makeRepo();
+  try {
+    const initResult = spawnSync(
+      process.execPath,
+      [cliPath, "init", "--test", 'node -e "process.exit(0)"'],
+      { cwd: dir, encoding: "utf8" },
+    );
+    assert.equal(initResult.status, 0, initResult.stderr);
+    assert.match(readFileSync(join(dir, ".gitignore"), "utf8"), /\.claude\/settings\.local\.json/);
+
+    writeFileSync(join(dir, "a.txt"), "hello\nfrom the model\n");
+    const hook = {
+      session_id: "00000000-0000-4000-8000-000000000009",
+      transcript_path: fixturePath,
+      cwd: dir,
+    };
+    const result = spawnSync(process.execPath, [cliPath, "record"], {
+      cwd: dir,
+      input: JSON.stringify(hook),
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+
+    const rows = readRows(join(dir, ".assay", "ledger.jsonl"));
+    assert.equal(rows.length, 1);
+    assert.deepEqual(
+      rows[0]!.files.map((file) => file.path),
+      ["a.txt"],
+      "init's .gitignore lines are in the baseline, not in turn 1",
+    );
+    assert.equal(rows[0]!.linesAdded, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("record with junk stdin exits 0 and writes nothing", () => {
   const dir = makeRepo();
   try {

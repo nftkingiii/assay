@@ -59,6 +59,13 @@ test("init writes config, label, prices and one Stop hook, even when run twice t
     const gitignore = readFileSync(join(dir, ".gitignore"), "utf8");
     assert.match(gitignore, /^\.assay\/$/m);
     assert.match(gitignore, /^\.claude\/settings\.local\.json$/m);
+
+    // A baseline checkpoint is taken after init's own edits.
+    const baseline = execFileSync("git", ["rev-parse", "--verify", "refs/assay/0"], {
+      cwd: dir,
+      encoding: "utf8",
+    }).trim();
+    assert.match(baseline, /^[0-9a-f]{40}$/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
