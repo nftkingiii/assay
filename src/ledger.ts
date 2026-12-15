@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, existsSync, renameSync } from "node:fs";
 import type { Tokens } from "./transcript.js";
 import type { FileChange } from "./git.js";
 
@@ -10,6 +10,28 @@ export type TestStatus =
   | "timeout"
   | "error";
 
+export interface TestResult {
+  status: TestStatus;
+  passed: number | null;
+  failed: number | null;
+  durationMs: number | null;
+  outputTail: string | null;
+}
+
+export function pendingTests(): TestResult {
+  return { status: "pending", passed: null, failed: null, durationMs: null, outputTail: null };
+}
+
+export function noChangeTests(): TestResult {
+  return {
+    status: "not run (no change)",
+    passed: null,
+    failed: null,
+    durationMs: null,
+    outputTail: null,
+  };
+}
+
 export interface LedgerRow {
   turn: number;
   timestamp: string;
@@ -19,10 +41,33 @@ export interface LedgerRow {
   files: FileChange[];
   linesAdded: number;
   linesRemoved: number;
-  tests: TestStatus;
+  /** Structured result; older rows may hold a bare status string. */
+  tests: TestResult | TestStatus;
   checkpoint: { commit: string; tree: string } | null;
   lastUuid: string;
   transcriptPath: string;
+}
+
+/** Normalise the legacy string form of `tests` into a TestResult. */
+export function testsOf(row: LedgerRow): TestResult {
+  const tests = row.tests;
+  if (typeof tests === "string") {
+    return { status: tests, passed: null, failed: null, durationMs: null, outputTail: null };
+  }
+  return tests;
+}
+
+export function isGreen(row: LedgerRow): boolean {
+  return testsOf(row).status === "pass";
+}
+
+export function isRed(row: LedgerRow): boolean {
+  const status = testsOf(row).status;
+  return status === "fail" || status === "timeout" || status === "error";
+}
+
+export function hasChange(row: LedgerRow): boolean {
+  return row.files.length > 0 || row.linesAdded > 0 || row.linesRemoved > 0;
 }
 
 export function readRows(ledgerPath: string): LedgerRow[] {
@@ -52,6 +97,45 @@ export function lastRowForSession(rows: LedgerRow[], sessionId: string): LedgerR
     if (rows[i] !== undefined && rows[i]!.sessionId === sessionId) return rows[i]!;
   }
   return null;
+}
+
+/**
+ * Replace one row in place by turn number, atomically. Rows appended while the
+ * rewrite is in flight are kept: the file is re-read just before the rename.
+ */
+export function updateRow(
+  ledgerPath: string,
+  turn: number,
+  patch: Partial<LedgerRow>,
+): boolean {
+  if (!existsSync(ledgerPath)) return false;
+  const rows = readRows(ledgerPath);
+  const index = rows.findIndex((row) => row.turn === turn);
+  if (index === -1) return false;
+  const updated = { ...rows[index]!, ...patch };
+  rows[index] = updated;
+
+  const tmpPath = `${ledgerPath}.tmp-${process.pid}`;
+  writeFileSync(tmpPath, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+
+  // Merge rows that were appended after our read, so a concurrent record is
+  // never lost.
+  const fresh = readRows(ledgerPath);
+  if (fresh.length > rows.length) {
+    const known = new Set(rows.map((row) => row.turn));
+    const extra = fresh.filter((row) => !known.has(row.turn));
+    if (extra.length > 0) {
+      writeFileSync(
+        tmpPath,
+        rows
+          .concat(extra)
+          .map((row) => JSON.stringify(row))
+          .join("\n") + "\n",
+      );
+    }
+  }
+  renameSync(tmpPath, ledgerPath);
+  return true;
 }
 
 export interface HookInput {

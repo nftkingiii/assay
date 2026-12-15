@@ -1,0 +1,23 @@
+{
+  "source": "Fireworks public pricing (serverless, Standard tier)",
+  "url": "https://fireworks.ai/pricing",
+  "readDate": "2026-12-15",
+  "unit": "USD per 1M tokens",
+  "notes": [
+    "Assay costs are list-price estimates, not invoices.",
+    "Cache writes are priced at the input rate; Fireworks lists no separate cache-write rate for these models.",
+    "Only model ids observed in a transcript are listed. An id missing here is reported as unknown, never as zero."
+  ],
+  "models": {
+    "deepseek-v4p1-flash-1017-ultrafast": {
+      "input": 0.3,
+      "cachedInput": 0.006,
+      "output": 1.2
+    },
+    "glm-5p3-flash": {
+      "input": 0.15,
+      "cachedInput": 0.03,
+      "output": 0.5
+    }
+  }
+}

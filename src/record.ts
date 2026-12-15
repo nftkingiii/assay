@@ -1,7 +1,15 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { createCheckpoint, diffCheckpoints, gitRoot, isGitRepo } from "./git.js";
-import { appendRow, lastRowForSession, parseHookInput, readRows } from "./ledger.js";
+import { spawn } from "node:child_process";
+import { join, resolve } from "node:path";
+import { createCheckpoint, diffCheckpoints, gitRoot, headCommit, isGitRepo } from "./git.js";
+import {
+  appendRow,
+  lastRowForSession,
+  noChangeTests,
+  parseHookInput,
+  pendingTests,
+  readRows,
+} from "./ledger.js";
 import type { HookInput, LedgerRow } from "./ledger.js";
 import { parseTranscriptLines, summarizeTurn, turnAfter } from "./transcript.js";
 
@@ -55,12 +63,16 @@ function recordTurn(hook: HookInput, root: string): void {
   let linesRemoved = 0;
   if (isGitRepo(root)) {
     checkpoint = createCheckpoint(root, turn, previousCheckpoint);
-    const diff = diffCheckpoints(root, previousCheckpoint, checkpoint.commit);
+    // Without an earlier checkpoint, compare against HEAD so files that were
+    // already committed before assay was set up are not counted as changes.
+    const baseline = previousCheckpoint ?? headCommit(root);
+    const diff = diffCheckpoints(root, baseline, checkpoint.commit);
     files = diff.files;
     linesAdded = diff.linesAdded;
     linesRemoved = diff.linesRemoved;
   }
 
+  const changed = files.length > 0 || linesAdded > 0 || linesRemoved > 0;
   const row: LedgerRow = {
     turn,
     timestamp: new Date().toISOString(),
@@ -70,13 +82,32 @@ function recordTurn(hook: HookInput, root: string): void {
     files,
     linesAdded,
     linesRemoved,
-    tests: "pending",
+    tests: changed ? pendingTests() : noChangeTests(),
     checkpoint,
     lastUuid: summary.lastUuid,
     transcriptPath,
   };
   mkdirSync(join(root, ".assay"), { recursive: true });
   appendRow(ledgerPath, row);
+
+  if (changed) startTestWorker(root, turn);
+}
+
+/** Spawn the detached test worker; it never blocks or slows the turn. */
+function startTestWorker(root: string, turn: number): void {
+  try {
+    const cliPath = resolve(process.argv[1] ?? "");
+    if (!existsSync(cliPath)) return;
+    const child = spawn(process.execPath, [cliPath, "test-turn", String(turn)], {
+      cwd: root,
+      detached: true,
+      stdio: "ignore",
+      env: process.env,
+    });
+    child.unref();
+  } catch (error) {
+    logError(root, error);
+  }
 }
 
 /** Called by the Stop hook. Always resolves, never throws, never fails a session. */

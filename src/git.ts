@@ -33,6 +33,16 @@ export function gitRoot(cwd: string): string | null {
   }
 }
 
+/** The current HEAD commit, or null in a repo with no commits yet. */
+export function headCommit(cwd: string): string | null {
+  try {
+    const head = git(cwd, ["rev-parse", "--verify", "HEAD"]);
+    return head === "" ? null : head;
+  } catch {
+    return null;
+  }
+}
+
 export interface Checkpoint {
   commit: string;
   tree: string;

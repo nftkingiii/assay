@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, copyFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { gitRoot } from "./git.js";
 
 function readFlagValue(args: string[], flag: string): string | null {
@@ -13,9 +13,12 @@ function shellQuote(path: string): string {
   return `'${path.replaceAll("'", `'\\''`)}'`;
 }
 
-function mergeGitignore(root: string, line: string): void {
+function mergeGitignoreLine(root: string, line: string): void {
   const gitignorePath = join(root, ".gitignore");
-  if (!existsSync(gitignorePath)) return;
+  if (!existsSync(gitignorePath)) {
+    writeFileSync(gitignorePath, line + "\n");
+    return;
+  }
   const existing = readFileSync(gitignorePath, "utf8");
   const lines = existing.split("\n").map((entry) => entry.trim());
   if (lines.includes(line)) return;
@@ -59,6 +62,18 @@ export function init(args: string[], options: InitOptions = {}): string[] {
   if (config["timeoutSec"] === undefined) config["timeoutSec"] = 300;
   writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n");
 
+  const pricesPath = join(assayDir, "prices.json");
+  let pricesNote = "kept the existing .assay/prices.json";
+  if (!existsSync(pricesPath)) {
+    const defaultPrices = join(dirname(cliPath), "..", "prices.default.json");
+    if (existsSync(defaultPrices)) {
+      copyFileSync(defaultPrices, pricesPath);
+      pricesNote = "copied prices.default.json to .assay/prices.json (edit it to add models or newer prices)";
+    } else {
+      pricesNote = "no prices.default.json found next to the CLI; costs will be unknown until .assay/prices.json exists";
+    }
+  }
+
   const claudeDir = join(root, ".claude");
   mkdirSync(claudeDir, { recursive: true });
   const settingsPath = join(claudeDir, "settings.local.json");
@@ -85,11 +100,13 @@ export function init(args: string[], options: InitOptions = {}): string[] {
   settings["hooks"] = hooks;
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
 
-  mergeGitignore(root, ".claude/settings.local.json");
+  mergeGitignoreLine(root, ".claude/settings.local.json");
+  mergeGitignoreLine(root, ".assay/");
 
   return [
     `Assay initialised in ${root}`,
     `  config: ${join(".assay", "config.json")} (test command: ${testCommand}, timeout ${config["timeoutSec"]}s)`,
+    `  prices: ${pricesNote}`,
     `  hook:   ${join(".claude", "settings.local.json")} Stop -> ${command}`,
     `The hook records a ledger row after every Claude Code turn in this repo.`,
   ];
