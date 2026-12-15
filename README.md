@@ -163,11 +163,59 @@ invoice.
 found. Unknown is never reported as zero. Add the model to
 `.assay/prices.json` with rates from the pricing page to get a number.
 
+## Real use
+
+Two of the ledgers behind Assay come from real work, not demo runs:
+
+- **Dogfood ledger:** `.assay/ledger.jsonl` in this repo, written by the Stop
+  hook on every turn of building Assay itself.
+- **Gasward run:** the ledger in the separate Gasward project
+  (`~/gasward/.assay/ledger.jsonl`), written while working on Gasward through
+  Nexus Auto.
+
+To produce the numbers yourself, run these in each repo:
+
+```bash
+cd ~/assay && assay summary
+cd ~/gasward && assay summary
+```
+
+For the machine-readable form or the report:
+
+```bash
+assay summary --json
+assay report
+```
+
+To check where the rows came from, each row carries its session and transcript
+path:
+
+```bash
+jq -r '[.turn, .timestamp, .model, .sessionId] | @tsv' .assay/ledger.jsonl
+```
+
+Paste the real output below; nothing in this section is rounded or edited.
+
+Dogfood ledger:
+
+```
+<paste the output of `cd ~/assay && assay summary` here>
+```
+
+Gasward run:
+
+```
+<paste the output of `cd ~/gasward && assay summary` here>
+```
+
+The `examples/tiny-api` demo ledgers are separate and seeded; see the next
+section.
+
 ## What is seeded and what is real
 
-- **Real:** the dogfood ledger. Assay was built in a Claude Code session on
-  Nexus Auto and recorded its own turns; the rows in `.assay/ledger.jsonl` come
-  from those real sessions.
+- **Real:** the dogfood ledger and the Gasward run (see Real use above). Assay
+  was built in a Claude Code session on Nexus Auto and recorded its own turns;
+  the rows in `.assay/ledger.jsonl` come from those real sessions.
 - **Scripted run:** `~/tiny-api-demo` is the six-prompt run from
   `docs/demo-script.md`. Prompt 4 was written to break the month-end test, but
   it did not: DeepSeek's simplification kept the month-end clamp, and the tests
