@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendRow, readRows, testsOf } from "../src/ledger.js";
+import { createCheckpoint } from "../src/git.js";
 import { runTestCommand, runTestsForTurn } from "../src/worker.js";
 import { changed, makeRow, testResult } from "./helpers.js";
 
@@ -105,6 +106,61 @@ test("workers finish in turn order: turn 2 waits for turn 1", async () => {
     const rows = readRows(ledgerPath);
     assert.equal(testsOf(rows[0]!).status, "pass");
     assert.equal(testsOf(rows[1]!).status, "pass");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkpoint mode tests the turn's saved tree, not the current working tree", async () => {
+  const dir = makeRepo('grep -q old a.txt');
+  try {
+    const ledgerPath = join(dir, ".assay", "ledger.jsonl");
+    writeFileSync(join(dir, "a.txt"), "old\n");
+    const checkpoint = createCheckpoint(dir, 1, null);
+    writeFileSync(join(dir, "a.txt"), "hello\n");
+
+    appendRow(
+      ledgerPath,
+      makeRow(1, { ...changed(), checkpoint, tests: testResult("pending") }),
+    );
+    appendRow(ledgerPath, makeRow(2, { ...changed(), tests: testResult("pending") }));
+
+    await withCwd(dir, async () => {
+      await runTestsForTurn(1, true);
+      await runTestsForTurn(2);
+    });
+
+    const rows = readRows(ledgerPath);
+    assert.equal(testsOf(rows[0]!).status, "pass", "checkpoint tree has 'old'");
+    assert.equal(testsOf(rows[1]!).status, "fail", "working tree has 'hello'");
+    assert.equal(readFileSync(join(dir, "a.txt"), "utf8"), "hello\n", "working tree untouched");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an abandoned pending row does not block later turns forever", async () => {
+  const dir = makeRepo('node -e "console.log(\'# pass 1\')"');
+  try {
+    const ledgerPath = join(dir, ".assay", "ledger.jsonl");
+    appendRow(
+      ledgerPath,
+      makeRow(1, {
+        ...changed(),
+        timestamp: "2020-01-01T00:00:00.000Z",
+        tests: testResult("pending"),
+      }),
+    );
+    appendRow(ledgerPath, makeRow(2, { ...changed(), tests: testResult("pending") }));
+
+    const started = Date.now();
+    await withCwd(dir, () => runTestsForTurn(2));
+    const elapsed = Date.now() - started;
+
+    assert.ok(elapsed < 5000, `should not wait on the stale row, took ${elapsed}ms`);
+    const rows = readRows(ledgerPath);
+    assert.equal(testsOf(rows[1]!).status, "pass");
+    assert.equal(testsOf(rows[0]!).status, "pending");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

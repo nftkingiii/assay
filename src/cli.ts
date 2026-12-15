@@ -11,7 +11,9 @@ Usage:
   assay init --test "<command>"   Set up .assay config, prices and the Stop hook in this repo
   assay record                    Record the turn that just ended (called by the Stop hook)
   assay summary                   Per-model table: pass rate, breaks, rework cost, cost per passing change
-  assay test-turn <n>             Run the test command for turn n (internal, run by record)
+  assay test-turn <n> [--checkpoint]
+                                  Run the test command for turn n (internal; --checkpoint
+                                  tests that turn's saved tree instead of the working tree)
 
 Costs shown by assay are list-price estimates.`;
 
@@ -32,11 +34,11 @@ async function main(): Promise<void> {
     case "test-turn": {
       const turn = Number.parseInt(rest[0] ?? "", 10);
       if (!Number.isFinite(turn)) {
-        console.error("Usage: assay test-turn <turn>");
+        console.error("Usage: assay test-turn <turn> [--checkpoint]");
         process.exitCode = 1;
         return;
       }
-      await runTestsForTurn(turn);
+      await runTestsForTurn(turn, rest.includes("--checkpoint"));
       return;
     }
     case undefined:

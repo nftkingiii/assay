@@ -1,12 +1,17 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
+  existsSync,
+  mkdtempSync,
   openSync,
   readFileSync,
+  rmSync,
+  symlinkSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readConfig } from "./config.js";
 import { gitRoot } from "./git.js";
@@ -146,17 +151,27 @@ async function acquireLock(lockPath: string, turn: number): Promise<void> {
   }
 }
 
-/** Wait until every earlier turn that changed files has a finished test result. */
+/** A pending predecessor older than this is treated as abandoned. */
+const STALE_PENDING_MS = 15 * 60 * 1000;
+
+/**
+ * Wait until every earlier turn that changed files has a finished test result.
+ * Only recent pending rows are waited on: a worker starts within milliseconds
+ * of `record`, so a row still pending after STALE_PENDING_MS (well above the
+ * test timeout) has no worker behind it and must not block the queue forever.
+ */
 async function waitForEarlierTurns(root: string, turn: number): Promise<void> {
   const ledgerPath = join(root, ".assay", "ledger.jsonl");
   const deadline = Date.now() + 60 * 60 * 1000;
   for (;;) {
+    const now = Date.now();
     const rows = readRows(ledgerPath);
-    const blocked = rows.some(
-      (row) =>
-        row.turn < turn && hasChange(row) && testsOf(row).status === "pending",
-    );
-    if (!blocked || Date.now() > deadline) return;
+    const blocked = rows.some((row) => {
+      if (row.turn >= turn || !hasChange(row) || testsOf(row).status !== "pending") return false;
+      const started = Date.parse(row.timestamp);
+      return Number.isFinite(started) && now - started < STALE_PENDING_MS;
+    });
+    if (!blocked || now > deadline) return;
     await sleep(500);
   }
 }
@@ -169,11 +184,46 @@ function logWorkerError(root: string, message: string): void {
   }
 }
 
+function gitQuiet(cwd: string, args: string[]): void {
+  execFileSync("git", args, { cwd, stdio: ["ignore", "ignore", "pipe"] });
+}
+
+/**
+ * Check out a turn's checkpoint commit into a temporary worktree and link the
+ * repo's node_modules into it, so the test command can run on exactly the tree
+ * that turn produced. Returns the worktree path.
+ */
+function prepareCheckpointWorktree(root: string, commit: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "assay-turn-"));
+  gitQuiet(root, ["worktree", "add", "--detach", dir, commit]);
+  const modules = join(root, "node_modules");
+  if (existsSync(modules) && !existsSync(join(dir, "node_modules"))) {
+    symlinkSync(modules, join(dir, "node_modules"), "dir");
+  }
+  return dir;
+}
+
+function removeCheckpointWorktree(root: string, dir: string): void {
+  try {
+    gitQuiet(root, ["worktree", "remove", "--force", dir]);
+  } catch {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Best effort.
+    }
+  }
+}
+
 /**
  * Run the configured test command for one turn and write the result back to
  * that turn's ledger row. Workers run one at a time, in turn order.
+ *
+ * With `useCheckpoint`, the command runs on the turn's saved tree rather than
+ * the current working tree; that is how a missed turn can be tested later
+ * without mixing in work from later turns.
  */
-export async function runTestsForTurn(turn: number): Promise<void> {
+export async function runTestsForTurn(turn: number, useCheckpoint = false): Promise<void> {
   const cwd = process.cwd();
   const root = gitRoot(cwd) ?? cwd;
   const config = readConfig(root);
@@ -184,12 +234,23 @@ export async function runTestsForTurn(turn: number): Promise<void> {
     await waitForEarlierTurns(root, turn);
     const lockPath = join(root, ".assay", "test.lock");
     await acquireLock(lockPath, turn);
+    let worktree: string | null = null;
     try {
       const rows = readRows(ledgerPath);
       const row = rows.find((candidate) => candidate.turn === turn);
       if (row === undefined) return;
 
-      const outcome = await runTestCommand(config.testCommand, config.timeoutSec, root);
+      let testCwd = root;
+      if (useCheckpoint) {
+        const commit = row.checkpoint?.commit;
+        if (commit === undefined || commit === null) {
+          throw new Error(`turn ${turn} has no checkpoint to test`);
+        }
+        worktree = prepareCheckpointWorktree(root, commit);
+        testCwd = worktree;
+      }
+
+      const outcome = await runTestCommand(config.testCommand, config.timeoutSec, testCwd);
       const counts = parseCounts(outcome.output);
       const result: TestResult = {
         status: outcome.status,
@@ -200,6 +261,7 @@ export async function runTestsForTurn(turn: number): Promise<void> {
       };
       updateRow(ledgerPath, turn, { tests: result });
     } finally {
+      if (worktree !== null) removeCheckpointWorktree(root, worktree);
       try {
         unlinkSync(lockPath);
       } catch {
