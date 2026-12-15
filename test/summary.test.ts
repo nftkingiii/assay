@@ -120,6 +120,50 @@ test("the config label appears under the summary title", () => {
   assert.equal(text.split("\n")[1], "Seeded demo: dictated code");
 });
 
+test("partial pricing adds a clearly labelled priced-turns-only line and JSON field", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") }),
+    makeRow(2, { ...changed(), tokens: millionInput, tests: testResult("pass") }),
+    makeRow(3, {
+      ...changed(),
+      model: "mystery-1",
+      tokens: millionInput,
+      tests: testResult("pass"),
+    }),
+  ];
+  const summary = summarize(rows, prices);
+  assert.deepEqual(summary.pricedOnly, { cost: 2, changes: 2, totalChanges: 3 });
+  assert.equal(summary.totals.totalCost, null, "the total stays unknown");
+  const text = formatSummary(summary);
+  assert.match(
+    text,
+    /Priced turns only: \$2\.00 across 2 of 3 changes \(list-price estimate\)/,
+  );
+  assert.deepEqual(summaryToJson(summary).pricedOnly, { cost: 2, changes: 2, totalChanges: 3 });
+});
+
+test("no partial line when every turn is priced", () => {
+  const rows = [makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") })];
+  const summary = summarize(rows, prices);
+  assert.equal(summary.pricedOnly, null);
+  assert.doesNotMatch(formatSummary(summary), /Priced turns only/);
+  assert.equal(summaryToJson(summary).pricedOnly, null);
+});
+
+test("no partial line when no turn is priced", () => {
+  const rows = [
+    makeRow(1, {
+      ...changed(),
+      model: "mystery-1",
+      tokens: millionInput,
+      tests: testResult("pass"),
+    }),
+  ];
+  const summary = summarize(rows, prices);
+  assert.equal(summary.pricedOnly, null);
+  assert.doesNotMatch(formatSummary(summary), /Priced turns only/);
+});
+
 test("--json carries the same per-model numbers as the table", () => {
   const rows = [
     makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") }),

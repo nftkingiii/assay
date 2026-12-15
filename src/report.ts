@@ -99,10 +99,15 @@ function verdictStamp(summary: Summary): string {
       ${figure(String(summary.totals.breaks), "breaks")}
       ${figure(perChangeText(summary.totals), "cost per passing change")}
     </div>`;
+  const pricedOnly =
+    summary.pricedOnly === null
+      ? ""
+      : `<p class="priced-only">Priced turns only: ${esc(formatUsd(summary.pricedOnly.cost))} across ${summary.pricedOnly.changes} of ${summary.pricedOnly.totalChanges} changes (list-price estimate)</p>`;
   return `<section class="stamp" aria-labelledby="answer">
     <h2 id="answer" class="sr-only">The answer</h2>
     <p class="stamp-text">${esc(answerSentence(summary))}</p>
     ${figures}
+    ${pricedOnly}
   </section>`;
 }
 
@@ -377,6 +382,7 @@ p { margin: 0 0 8px; }
   font-weight: 600;
 }
 .fig-label { font-size: 13px; color: var(--muted); }
+.priced-only { font-size: 14px; color: var(--muted); margin: 0; }
 .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; }
 table { border-collapse: collapse; width: 100%; min-width: 640px; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }

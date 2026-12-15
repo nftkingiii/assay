@@ -19,12 +19,23 @@ export interface ModelStats {
   costPerPassingChange: number | null;
 }
 
+export interface PricedOnly {
+  /** USD list-price estimate of the turns whose model has a price. */
+  cost: number;
+  /** Changes among those priced turns. */
+  changes: number;
+  /** All changes in the ledger. */
+  totalChanges: number;
+}
+
 export interface Summary {
   models: ModelStats[];
   totals: ModelStats;
   pendingTests: number;
   pendingTurns: number[];
   backfilledTurns: number[];
+  /** Set only when some turns are priced and some are not. */
+  pricedOnly: PricedOnly | null;
   prices: PricesFile | null;
 }
 
@@ -100,9 +111,21 @@ export function summarize(rows: LedgerRow[], prices: PricesFile | null): Summary
     return acc;
   };
 
+  let pricedTurns = 0;
+  let unpricedTurns = 0;
+  let pricedCost = 0;
+  let pricedChanges = 0;
+
   for (const row of rows) {
     const acc = accFor(row.model);
     const cost = costOf(row.tokens, row.model, prices);
+    if (cost === null) {
+      unpricedTurns += 1;
+    } else {
+      pricedTurns += 1;
+      pricedCost += cost;
+      if (hasChange(row)) pricedChanges += 1;
+    }
     acc.turns += 1;
     acc.costs.push(cost);
     totalsAcc.turns += 1;
@@ -138,8 +161,12 @@ export function summarize(rows: LedgerRow[], prices: PricesFile | null): Summary
   const pendingTests = pendingRows.length;
   const pendingTurns = pendingRows.map((row) => row.turn);
   const backfilledTurns = rows.filter((row) => row.backfilled === true).map((row) => row.turn);
+  const pricedOnly: PricedOnly | null =
+    pricedTurns > 0 && unpricedTurns > 0
+      ? { cost: pricedCost, changes: pricedChanges, totalChanges: totals.changes }
+      : null;
 
-  return { models, totals, pendingTests, pendingTurns, backfilledTurns, prices };
+  return { models, totals, pendingTests, pendingTurns, backfilledTurns, pricedOnly, prices };
 }
 
 function pad(value: string, width: number, right: boolean): string {
@@ -235,6 +262,13 @@ export function formatSummary(summary: Summary, options: SummaryFormatOptions = 
   lines.push(rule);
   lines.push(render(totalsRow));
 
+  if (summary.pricedOnly !== null) {
+    lines.push("");
+    lines.push(
+      `Priced turns only: ${formatUsd(summary.pricedOnly.cost)} across ${summary.pricedOnly.changes} of ${summary.pricedOnly.totalChanges} changes (list-price estimate)`,
+    );
+  }
+
   if (summary.pendingTurns.length > 0) {
     lines.push("");
     lines.push(`Tests running for ${turnList(summary.pendingTurns)}.`);
@@ -285,6 +319,8 @@ export interface SummaryJson {
   prices: { source: string; url: string; readDate: string; unit: string } | null;
   models: SummaryJsonModel[];
   totals: SummaryJsonModel;
+  /** Present only when some turns are priced and some are not. */
+  pricedOnly: PricedOnly | null;
   pendingTurns: number[];
   backfilledTurns: number[];
 }
@@ -329,6 +365,7 @@ export function summaryToJson(summary: Summary, options: SummaryJsonOptions = {}
           },
     models: summary.models.map(modelJson),
     totals: modelJson(summary.totals),
+    pricedOnly: summary.pricedOnly,
     pendingTurns: summary.pendingTurns,
     backfilledTurns: summary.backfilledTurns,
   };

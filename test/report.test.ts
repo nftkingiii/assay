@@ -308,6 +308,26 @@ test("a missing price shows unknown in the figure; no passing change shows n/a",
   assert.match(noPass, /<span class="fig-num">n\/a<\/span>/);
 });
 
+test("partial pricing puts the priced-turns-only line in the verdict box", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") }),
+    makeRow(2, {
+      ...changed(),
+      model: "mystery-1",
+      tokens: millionInput,
+      tests: testResult("pass"),
+    }),
+  ];
+  const html = buildReport(rows, prices, now, "assay");
+  assert.match(
+    html,
+    /<p class="priced-only">Priced turns only: \$1\.00 across 1 of 2 changes \(list-price estimate\)<\/p>/,
+  );
+
+  const allPriced = buildReport(ledgerWithBreak(), prices, now, "assay");
+  assert.doesNotMatch(allPriced, /class="priced-only"/);
+});
+
 test("a missing price file is stated plainly", () => {
   const html = buildReport(ledgerWithBreak(), null, now);
   assert.match(html, /No price file found/);
