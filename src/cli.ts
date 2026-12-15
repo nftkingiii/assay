@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runInit } from "./init.js";
+import { formatDoctor, runDoctor } from "./doctor.js";
 import { explainTurn } from "./explain.js";
 import { runRecord } from "./record.js";
 import { writeReport } from "./report.js";
@@ -14,6 +15,7 @@ Usage:
                                   Set up .assay config, prices and the Stop hook in this repo
   assay record                    Record the turn that just ended (called by the Stop hook)
   assay summary [--json]          Per-model table, or the same numbers as JSON for CI
+  assay doctor                    Check the hook, the CLI path, the test command and model prices
   assay report [--open]           Write a self-contained HTML report to .assay/report.html
   assay explain <turn>            Ask Nexus Auto why a turn broke the tests (needs FIREWORKS_API_KEY)
   assay test-turn <n> [--checkpoint]
@@ -46,6 +48,13 @@ async function main(): Promise<void> {
       const { path } = writeReport(root, rest.includes("--open"));
       console.log(`Report written to ${path}`);
       console.log("Costs in the report are list-price estimates.");
+      return;
+    }
+    case "doctor": {
+      const root = gitRoot(process.cwd()) ?? process.cwd();
+      const checks = await runDoctor(root);
+      console.log(formatDoctor(checks));
+      if (checks.some((check) => !check.ok)) process.exitCode = 1;
       return;
     }
     case "explain": {

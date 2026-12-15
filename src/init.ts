@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, cop
 import { join, resolve } from "node:path";
 import { gitRoot } from "./git.js";
 import { packageDefaultPricesPath } from "./prices.js";
+import { isAssayRecordHook } from "./hooks.js";
 
 function readFlagValue(args: string[], flag: string): string | null {
   const index = args.indexOf(flag);
@@ -30,19 +31,6 @@ export interface InitOptions {
   hookTimeoutSec?: number;
   /** The CLI path to register; defaults to the running script. */
   cliPath?: string;
-}
-
-/** True when a hook command runs this assay CLI's `record` (through links too). */
-function isAssayRecordHook(hook: Record<string, unknown>, realCliPath: string): boolean {
-  const command = typeof hook["command"] === "string" ? hook["command"] : "";
-  const match = /^node\s+(?:'([^']+)'|"([^"]+)"|(\S+))\s+record$/.exec(command);
-  if (match === null) return false;
-  const path = match[1] ?? match[2] ?? match[3] ?? "";
-  try {
-    return realpathSync(path) === realCliPath;
-  } catch {
-    return false;
-  }
 }
 
 /**

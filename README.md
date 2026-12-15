@@ -45,12 +45,26 @@ Then code as usual. After each turn:
 ```bash
 assay summary          # per-model table
 assay summary --json   # the same numbers as JSON, for CI
+assay doctor           # check the hook, CLI path, test command and model prices
 assay report [--open]  # self-contained HTML report at .assay/report.html
 assay explain <turn>   # ask Nexus Auto why a turn broke the tests
 ```
 
 `assay explain` needs `FIREWORKS_API_KEY` in your shell. Without it the command
 prints `Set FIREWORKS_API_KEY to use explain` and exits 0.
+
+### Check your setup
+
+`assay doctor` runs four checks and prints one plain PASS or FAIL line for
+each, with a fix hint on every failure:
+
+- the Stop hook is installed in `.claude/settings.local.json`;
+- the CLI path inside that hook exists;
+- the configured test command runs and passes;
+- every model in the ledger has a price in `.assay/prices.json` or the
+  packaged table.
+
+It exits 1 if any check fails, so it can gate a CI job or a fresh setup.
 
 ### In CI
 
