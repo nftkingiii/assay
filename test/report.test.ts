@@ -73,20 +73,74 @@ test("the model table and cost bars are present, with unknown shown as a word", 
   assert.doesNotMatch(unknown, /width="0" height="8"/);
 });
 
-test("the timeline is an SVG strip with labels, turn numbers and titles", () => {
+test("the timeline is a fixed-slot strip with labels, turn numbers and codes", () => {
   const html = buildReport(ledgerWithBreak(), prices, now, "assay");
-  assert.match(html, /<svg class="timeline"/);
-  assert.match(html, /<title>Turn 1 · glm-5p3-flash · Pass/);
+  assert.match(html, /class="timeline" style="--turns: 3"/);
+  assert.match(html, /grid-template-columns: repeat\(var\(--turns\), minmax\(44px, 1fr\)\)/);
+  assert.match(html, /gap: 8px/);
   assert.match(html, /class="tl-label">pass</);
   assert.match(html, /class="tl-label">fail</);
   assert.match(html, /class="tl-turn">#2</);
-  assert.match(html, /class="tl-model">glm-5p3</);
+  assert.match(html, /class="tl-code">G</);
+  assert.match(html, /class="tl-legend">.*G<\/span> glm-5p3-flash/);
+});
+
+test("the timeline uses model codes, not full names, under the bars", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass") }),
+    makeRow(2, {
+      ...changed(),
+      model: "deepseek-v4p1-flash-1017-ultrafast",
+      tests: testResult("pass"),
+    }),
+  ];
+  const html = buildReport(rows, prices, now, "assay");
+  const slots = html.match(/<div class="tl-slot"[\s\S]*?<\/div>\s*<\/div>/g) ?? [];
+  assert.ok(slots.length >= 2, "one slot per turn");
+  // The full name may appear in the hover title; it must not appear as visible text.
+  for (const slot of slots) {
+    assert.doesNotMatch(slot.replace(/ title="[^"]*"/g, ""), /deepseek-v4p1-flash-1017-ultrafast/);
+  }
+  assert.match(html, /class="tl-code">G</);
+  assert.match(html, /class="tl-code">D</);
+  assert.match(html, /class="tl-legend">.*G<\/span> glm-5p3-flash.*D<\/span> deepseek-v4p1-flash-1017-ultrafast/);
 });
 
 test("no-change turns are labelled, not drawn as data", () => {
   const rows = [makeRow(1, { tokens: millionInput, tests: testResult("not run (no change)") })];
   const html = buildReport(rows, prices, now);
   assert.match(html, /class="tl-label">no change</);
+});
+
+test("no SVG text is smaller than 12px and no CSS text is either", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
+  const svgTextSizes = [...html.matchAll(/<text[^>]*font-size="(\d+(?:\.\d+)?)"/g)].map((match) =>
+    Number.parseFloat(match[1]!),
+  );
+  assert.ok(svgTextSizes.length > 0, "the cost bars still render SVG text");
+  for (const size of svgTextSizes) assert.ok(size >= 12, `SVG text ${size}px is too small`);
+
+  const cssSizes = [...html.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map((match) =>
+    Number.parseFloat(match[1]!),
+  );
+  for (const size of cssSizes) assert.ok(size >= 12, `CSS text ${size}px is too small`);
+});
+
+test("cost bars start at the same x and use slate", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") }),
+    makeRow(2, {
+      ...changed(),
+      model: "deepseek-v4p1-flash-1017-ultrafast",
+      tokens: millionInput,
+      tests: testResult("pass"),
+    }),
+  ];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, /grid-template-columns: minmax\(0, 260px\) minmax\(0, 1fr\)/);
+  assert.match(html, /\.bar-label \{ font-size: 14px/);
+  assert.match(html, /fill="#4b5563"/);
+  assert.doesNotMatch(html, /fill="#8a6a1f"/);
 });
 
 test("a break card shows the chain, diff stat, failing lines and cost", () => {
@@ -115,7 +169,7 @@ test("long failing output is cut at 12 lines with show all", () => {
   assert.equal(shown.split("\n").length, 12);
 });
 
-test("backfilled turns get a dashed tag and a footer line", () => {
+test("backfilled turns get a dashed bar, a dashed tag and a footer line", () => {
   const rows = [
     makeRow(1, { ...changed(), tests: testResult("pass"), backfilled: true }),
     makeRow(2, { ...changed(), tests: testResult("pass") }),
@@ -123,7 +177,8 @@ test("backfilled turns get a dashed tag and a footer line", () => {
   const html = buildReport(rows, prices, now, "assay");
   assert.match(html, /class="tag backfilled">backfilled</);
   assert.match(html, /Backfilled rows: #1/);
-  assert.match(html, /stroke-dasharray="3 2"/);
+  assert.match(html, /class="tl-bar pass backfilled"/);
+  assert.match(html, /\.tl-bar\.backfilled \{ border: 1px dashed #9aa3ad; \}/);
 });
 
 test("pending tests are labelled tests running", () => {

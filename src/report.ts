@@ -40,15 +40,14 @@ const TIMELINE_LABEL: Record<TestStatus, string> = {
   "not run (no change)": "no change",
 };
 
-function fillFor(status: TestStatus): string {
-  return status === "pass" ? "#1f5f4f" : status === "fail" || status === "timeout" || status === "error" ? "#8f3a2a" : "#d9dde1";
-}
-
-function shortModel(model: string): string {
-  const parts = model.split("-");
-  const short = parts.slice(0, 2).join("-");
-  return short.length > 16 ? `${short.slice(0, 15)}.` : short;
-}
+const STATUS_CLASS: Record<TestStatus, string> = {
+  pass: "pass",
+  fail: "fail",
+  timeout: "fail",
+  error: "fail",
+  pending: "muted",
+  "not run (no change)": "muted",
+};
 
 function answerSentence(summary: Summary): string {
   const { totals } = summary;
@@ -158,11 +157,11 @@ function costBars(summary: Summary): string {
   const rows = summary.models.map((stats) => {
     const label = `<span class="bar-label">${esc(stats.model)}</span>`;
     if (stats.costPerPassingChange === null) {
-      return `<div class="bar-row">${label}<svg class="bar" viewBox="0 0 300 22" role="img" aria-label="${esc(stats.model)}: cost per passing change unknown"><text x="0" y="15" class="bar-unknown">unknown</text></svg></div>`;
+      return `<div class="bar-row">${label}<span class="bar-track"><span class="bar-unknown">unknown</span></span></div>`;
     }
     const width = max === 0 ? 0 : Math.max(2, Math.round((stats.costPerPassingChange / max) * 200));
     const value = formatUsd(stats.costPerPassingChange);
-    return `<div class="bar-row">${label}<svg class="bar" viewBox="0 0 300 22" role="img" aria-label="${esc(stats.model)}: ${esc(value)} per passing change"><rect x="0" y="7" width="${width}" height="8" fill="#4b5563"></rect><text x="${width + 6}" y="15" class="bar-value">${esc(value)}</text></svg></div>`;
+    return `<div class="bar-row">${label}<span class="bar-track"><svg class="bar" width="300" height="22" viewBox="0 0 300 22" role="img" aria-label="${esc(stats.model)}: ${esc(value)} per passing change"><rect x="0" y="7" width="${width}" height="8" fill="#4b5563"></rect><text x="${width + 6}" y="16" font-size="12" fill="#18181b" font-family="ui-monospace, SFMono-Regular, Consolas, monospace">${esc(value)}</text></svg></span></div>`;
   });
 
   return `<div class="bars" aria-label="Cost per passing change by model">
@@ -170,40 +169,57 @@ function costBars(summary: Summary): string {
   </div>`;
 }
 
+/** Short, stable codes for the timeline legend: G = glm-5p3-flash, D = deepseek... */
+export function modelCodes(rows: LedgerRow[]): Map<string, string> {
+  const codes = new Map<string, string>();
+  const used = new Set<string>();
+  for (const row of rows) {
+    if (codes.has(row.model)) continue;
+    const first = row.model.trim().toUpperCase().charAt(0);
+    const base = /[A-Z]/.test(first) ? first : "X";
+    let code = base;
+    let suffix = 2;
+    while (used.has(code)) {
+      code = `${base}${suffix}`;
+      suffix += 1;
+    }
+    used.add(code);
+    codes.set(row.model, code);
+  }
+  return codes;
+}
+
 function timeline(rows: LedgerRow[]): string {
   if (rows.length === 0) return `<p class="empty">No turns recorded yet.</p>`;
   const maxLines = Math.max(1, ...rows.map((row) => row.linesAdded + row.linesRemoved));
-  const columnWidth = 34;
-  const width = 16 + rows.length * columnWidth;
-  const parts: string[] = [];
+  const codes = modelCodes(rows);
 
-  rows.forEach((row, index) => {
+  const legendModels = [...codes.entries()];
+  const legend = `<p class="tl-legend">${legendModels
+    .map(([model, code]) => `<span class="code">${esc(code)}</span> ${esc(model)}`)
+    .join(" · ")}</p>`;
+
+  const slots = rows.map((row) => {
     const status = testsOf(row).status;
     const lines = row.linesAdded + row.linesRemoved;
     const height = hasChange(row)
-      ? Math.round(6 + (Math.log(1 + lines) / Math.log(1 + maxLines)) * 78)
+      ? Math.round(6 + (Math.log(1 + lines) / Math.log(1 + maxLines)) * 82)
       : 4;
-    const x = 8 + index * columnWidth + 4;
-    const y = 100 - height;
     const title = `Turn ${row.turn} · ${row.model} · ${STATUS_LABEL[status]} · +${row.linesAdded} −${row.linesRemoved}${row.backfilled === true ? " · backfilled" : ""}`;
-    const dashed =
-      row.backfilled === true
-        ? `<rect x="${x - 2}" y="${y - 2}" width="22" height="${height + 4}" fill="none" stroke="#9aa3ad" stroke-dasharray="3 2"></rect>`
-        : "";
-    parts.push(`<g>
-      <title>${esc(title)}</title>
-      <rect x="${x}" y="${y}" width="18" height="${height}" fill="${fillFor(status)}"></rect>
-      ${dashed}
-      <text x="${x + 9}" y="114" class="tl-label">${esc(TIMELINE_LABEL[status])}</text>
-      <text x="${x + 9}" y="126" class="tl-turn">#${row.turn}</text>
-      <text x="${x + 9}" y="137" class="tl-model">${esc(shortModel(row.model))}</text>
-    </g>`);
+    const backfilled = row.backfilled === true ? " backfilled" : "";
+    return `<div class="tl-slot" role="listitem">
+        <div class="tl-bar-area"><div class="tl-bar ${STATUS_CLASS[status]}${backfilled}" style="height:${height}px" title="${esc(title)}"></div></div>
+        <span class="tl-label">${esc(TIMELINE_LABEL[status])}</span>
+        <span class="tl-turn">#${row.turn}</span>
+        <span class="tl-code">${esc(codes.get(row.model) ?? "?")}</span>
+      </div>`;
   });
 
   return `<div class="timeline-wrap">
-    <svg class="timeline" width="${width}" height="146" viewBox="0 0 ${width} 146" role="img" aria-label="Turn timeline: ${plural(rows.length, "turn")}, bar height by lines changed">
-      ${parts.join("\n      ")}
-    </svg>
+    ${legend}
+    <div class="timeline" style="--turns: ${rows.length}" role="list" aria-label="Turn timeline: ${plural(rows.length, "turn")}, bar height by lines changed">
+      ${slots.join("\n      ")}
+    </div>
   </div>`;
 }
 
@@ -356,21 +372,54 @@ tbody th { font-weight: 500; }
 td.num, th.num { text-align: right; }
 tr.total th, tr.total td { font-weight: 600; border-top: 1px solid var(--line); }
 tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
-.bars { display: grid; gap: 6px; margin-top: 12px; }
-.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: center; }
-.bar-label { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.bar { width: 300px; max-width: 100%; height: 22px; }
-.bar text, .timeline text {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
+.bars { display: grid; gap: 10px; margin-top: 14px; }
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
 }
-.bar-value { font-size: 12px; fill: var(--text); }
-.bar-unknown { font-size: 12px; fill: var(--muted); }
-.timeline-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 8px; }
-.timeline { display: block; }
-.tl-label { font-size: 8px; fill: var(--muted); text-anchor: middle; }
-.tl-turn { font-size: 9px; fill: var(--text); text-anchor: middle; }
-.tl-model { font-size: 7px; fill: var(--muted); text-anchor: middle; }
+.bar-label { font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+.bar-track { display: flex; align-items: center; min-width: 0; }
+.bar { width: 300px; height: 22px; flex: none; }
+.bar-unknown {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.timeline-wrap {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 12px;
+}
+.tl-legend { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+.tl-legend .code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--text);
+  font-weight: 600;
+}
+.timeline {
+  display: grid;
+  grid-template-columns: repeat(var(--turns), minmax(44px, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+.tl-slot { display: grid; justify-items: center; gap: 2px; min-width: 0; }
+.tl-bar-area { height: 96px; display: flex; align-items: flex-end; justify-content: center; width: 100%; }
+.tl-bar { width: 24px; max-width: 100%; }
+.tl-bar.pass { background: #1f5f4f; }
+.tl-bar.fail { background: #8f3a2a; }
+.tl-bar.muted { background: #d9dde1; }
+.tl-bar.backfilled { border: 1px dashed #9aa3ad; }
+.tl-label, .tl-turn, .tl-code { font-size: 12px; line-height: 1.3; }
+.tl-label { color: var(--muted); }
+.tl-turn { color: var(--text); }
+.tl-code {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
 .tag {
   display: inline-block;
   font-size: 12px;
@@ -411,7 +460,6 @@ a { color: var(--gold); }
   .page { gap: 24px; }
   .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bar-row { grid-template-columns: minmax(0, 1fr); }
-  .bar { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
