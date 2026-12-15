@@ -32,7 +32,8 @@ async function main(): Promise<void> {
       return;
     case "summary": {
       const root = gitRoot(process.cwd()) ?? process.cwd();
-      console.log(runSummary(root));
+      const color = process.stdout.isTTY === true && process.env["NO_COLOR"] === undefined;
+      console.log(runSummary(root, { color }));
       return;
     }
     case "report": {

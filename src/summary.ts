@@ -22,6 +22,8 @@ export interface Summary {
   models: ModelStats[];
   totals: ModelStats;
   pendingTests: number;
+  pendingTurns: number[];
+  backfilledTurns: number[];
   prices: PricesFile | null;
 }
 
@@ -131,11 +133,12 @@ export function summarize(rows: LedgerRow[], prices: PricesFile | null): Summary
   const models = [...byModel.values()].map(finalize).sort((a, b) => b.turns - a.turns);
   const totals = finalize(totalsAcc);
 
-  const pendingTests = rows.filter(
-    (row) => hasChange(row) && testsOf(row).status === "pending",
-  ).length;
+  const pendingRows = rows.filter((row) => hasChange(row) && testsOf(row).status === "pending");
+  const pendingTests = pendingRows.length;
+  const pendingTurns = pendingRows.map((row) => row.turn);
+  const backfilledTurns = rows.filter((row) => row.backfilled === true).map((row) => row.turn);
 
-  return { models, totals, pendingTests, prices };
+  return { models, totals, pendingTests, pendingTurns, backfilledTurns, prices };
 }
 
 function pad(value: string, width: number, right: boolean): string {
@@ -146,14 +149,27 @@ function passRateText(stats: ModelStats): string {
   return stats.passRate === null ? "n/a" : `${Math.round(stats.passRate * 100)}%`;
 }
 
-export function formatSummary(summary: Summary): string {
+const RED = "\u001b[31m";
+const RESET = "\u001b[0m";
+
+function breaksText(count: number): string {
+  return count === 0 ? "0" : `${count} BROKE`;
+}
+
+export interface SummaryFormatOptions {
+  /** Colour is only used when stdout is a TTY and NO_COLOR is unset. */
+  color?: boolean;
+}
+
+export function formatSummary(summary: Summary, options: SummaryFormatOptions = {}): string {
+  const color = options.color === true;
   const lines: string[] = [];
-  lines.push("Assay summary");
+  lines.push("Assay summary (list-price estimate)");
   if (summary.prices === null) {
     lines.push("No price file found (.assay/prices.json or prices.default.json): costs are unknown.");
   } else {
     lines.push(
-      `Costs are list-price estimates (prices read ${summary.prices.readDate} from ${summary.prices.url}).`,
+      `Prices read ${summary.prices.readDate} from ${summary.prices.url}. All costs are list-price estimates.`,
     );
   }
   lines.push("");
@@ -172,7 +188,7 @@ export function formatSummary(summary: Summary): string {
     String(stats.turns),
     String(stats.changes),
     passRateText(stats),
-    String(stats.breaks),
+    breaksText(stats.breaks),
     stats.breaks === 0 ? "n/a" : formatUsd(stats.reworkCost),
     stats.costPerPassingChange === null ? "n/a" : formatUsd(stats.costPerPassingChange),
   ]);
@@ -181,7 +197,7 @@ export function formatSummary(summary: Summary): string {
     String(summary.totals.turns),
     String(summary.totals.changes),
     passRateText(summary.totals),
-    String(summary.totals.breaks),
+    breaksText(summary.totals.breaks),
     summary.totals.breaks === 0 ? "n/a" : formatUsd(summary.totals.reworkCost),
     summary.totals.costPerPassingChange === null
       ? "n/a"
@@ -193,7 +209,13 @@ export function formatSummary(summary: Summary): string {
     Math.max(header.length, ...all.map((row) => (row[index] ?? "").length)),
   );
   const render = (cells: string[]): string =>
-    cells.map((cell, index) => pad(cell, widths[index] ?? cell.length, index > 0)).join("  ");
+    cells
+      .map((cell, index) => {
+        const padded = pad(cell, widths[index] ?? cell.length, index > 0);
+        if (color && index === 4 && cell.includes("BROKE")) return `${RED}${padded}${RESET}`;
+        return padded;
+      })
+      .join("  ");
   const rule = widths.map((width) => "-".repeat(width)).join("  ");
 
   lines.push(render(headers));
@@ -202,10 +224,14 @@ export function formatSummary(summary: Summary): string {
   lines.push(rule);
   lines.push(render(totalsRow));
 
-  if (summary.pendingTests > 0) {
+  if (summary.pendingTurns.length > 0) {
+    lines.push("");
+    lines.push(`Tests running for ${turnList(summary.pendingTurns)}.`);
+  }
+  if (summary.backfilledTurns.length > 0) {
     lines.push("");
     lines.push(
-      `${summary.pendingTests} turn${summary.pendingTests === 1 ? "" : "s"} still waiting for test results.`,
+      `Backfilled turns: ${summary.backfilledTurns.map((turn) => `#${turn}`).join(", ")} (test results were added later with assay test-turn).`,
     );
   }
   if (summary.models.length === 0) {
@@ -215,7 +241,12 @@ export function formatSummary(summary: Summary): string {
   return lines.join("\n");
 }
 
-export function runSummary(root: string): string {
+function turnList(turns: number[]): string {
+  const list = turns.map((turn) => `#${turn}`).join(", ");
+  return turns.length === 1 ? `turn ${list}` : `turns ${list}`;
+}
+
+export function runSummary(root: string, options: SummaryFormatOptions = {}): string {
   const rows = readRows(join(root, ".assay", "ledger.jsonl"));
-  return formatSummary(summarize(rows, loadPrices(root)));
+  return formatSummary(summarize(rows, loadPrices(root)), options);
 }

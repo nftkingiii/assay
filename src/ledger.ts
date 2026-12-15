@@ -48,6 +48,8 @@ export interface LedgerRow {
   transcriptPath: string;
   /** Set by `assay explain`: the three-line answer and the model that wrote it. */
   explain?: { text: string; model: string; at: string };
+  /** True when the test result was added later with `assay test-turn`. */
+  backfilled?: boolean;
 }
 
 /** Normalise the legacy string form of `tests` into a TestResult. */
@@ -74,8 +76,15 @@ export function hasChange(row: LedgerRow): boolean {
 
 export function readRows(ledgerPath: string): LedgerRow[] {
   if (!existsSync(ledgerPath)) return [];
+  let raw: string;
+  try {
+    raw = readFileSync(ledgerPath, "utf8");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not read ${ledgerPath}: ${message}`);
+  }
   const rows: LedgerRow[] = [];
-  for (const line of readFileSync(ledgerPath, "utf8").split("\n")) {
+  for (const line of raw.split("\n")) {
     if (line.trim() === "") continue;
     try {
       rows.push(JSON.parse(line) as LedgerRow);

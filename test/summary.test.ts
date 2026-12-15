@@ -67,6 +67,36 @@ test("pending test results are counted separately", () => {
   ];
   const summary = summarize(rows, prices);
   assert.equal(summary.pendingTests, 1);
+  assert.deepEqual(summary.pendingTurns, [2]);
+});
+
+test("the summary opens with the list-price line and shows BROKE for breaks", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") }),
+    makeRow(2, { ...changed(), tokens: millionInput, tests: testResult("fail") }),
+  ];
+  const text = formatSummary(summarize(rows, prices));
+  assert.equal(text.split("\n")[0], "Assay summary (list-price estimate)");
+  assert.match(text, /1 BROKE/);
+});
+
+test("colour is off by default and on only when asked", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tokens: millionInput, tests: testResult("pass") }),
+    makeRow(2, { ...changed(), tokens: millionInput, tests: testResult("fail") }),
+  ];
+  const summary = summarize(rows, prices);
+  assert.doesNotMatch(formatSummary(summary), /\u001b\[/);
+  assert.match(formatSummary(summary, { color: true }), /\u001b\[31m.*BROKE/);
+});
+
+test("backfilled turns are listed", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass"), backfilled: true }),
+    makeRow(2, { ...changed(), tests: testResult("pass") }),
+  ];
+  const text = formatSummary(summarize(rows, prices));
+  assert.match(text, /Backfilled turns: #1/);
 });
 
 test("formatSummary labels costs as list-price estimates and prints a table", () => {
