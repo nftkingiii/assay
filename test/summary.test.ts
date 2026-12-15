@@ -132,14 +132,63 @@ test("partial pricing adds a clearly labelled priced-turns-only line and JSON fi
     }),
   ];
   const summary = summarize(rows, prices);
-  assert.deepEqual(summary.pricedOnly, { cost: 2, changes: 2, totalChanges: 3 });
+  assert.deepEqual(summary.pricedOnly, {
+    cost: 2,
+    turns: 2,
+    totalTurns: 3,
+    changes: 2,
+    totalChanges: 3,
+  });
   assert.equal(summary.totals.totalCost, null, "the total stays unknown");
   const text = formatSummary(summary);
   assert.match(
     text,
-    /Priced turns only: \$2\.00 across 2 of 3 changes \(list-price estimate\)/,
+    /Priced turns only: \$2\.00 for 2 of 3 turns, covering 2 of 3 changes \(list-price estimate\)/,
   );
-  assert.deepEqual(summaryToJson(summary).pricedOnly, { cost: 2, changes: 2, totalChanges: 3 });
+  assert.deepEqual(summaryToJson(summary).pricedOnly, {
+    cost: 2,
+    turns: 2,
+    totalTurns: 3,
+    changes: 2,
+    totalChanges: 3,
+  });
+});
+
+test("a priced turn with no file changes still counts in the partial line", () => {
+  // Like the goldrush ledger: one priced GLM planning turn that changed no
+  // files, six unpriced deepseek turns that did.
+  const planning = makeRow(1, {
+    model: "glm-5p3-flash",
+    tokens: { input: 1_620_000, output: 0, cacheRead: 0, cacheWrite: 0 },
+    tests: testResult("not run (no change)"),
+  });
+  const unpriced = Array.from({ length: 6 }, (_, index) =>
+    makeRow(index + 2, {
+      ...changed(),
+      model: "deepseek-v4p1-flash-1214-ultrafast",
+      tokens: millionInput,
+      tests: testResult("pass"),
+    }),
+  );
+  const summary = summarize([planning, ...unpriced], prices);
+  assert.deepEqual(summary.pricedOnly, {
+    cost: 1.62,
+    turns: 1,
+    totalTurns: 7,
+    changes: 0,
+    totalChanges: 6,
+  });
+  assert.match(
+    formatSummary(summary),
+    /Priced turns only: \$1\.62 for 1 of 7 turns, covering 0 of 6 changes \(list-price estimate\)/,
+  );
+  assert.deepEqual(summaryToJson(summary).pricedOnly, {
+    cost: 1.62,
+    turns: 1,
+    totalTurns: 7,
+    changes: 0,
+    totalChanges: 6,
+  });
 });
 
 test("no partial line when every turn is priced", () => {

@@ -321,7 +321,7 @@ test("partial pricing puts the priced-turns-only line in the verdict box", () =>
   const html = buildReport(rows, prices, now, "assay");
   assert.match(
     html,
-    /<p class="priced-only">Priced turns only: \$1\.00 across 1 of 2 changes \(list-price estimate\)<\/p>/,
+    /<p class="priced-only">Priced turns only: \$1\.00 for 1 of 2 turns, covering 1 of 2 changes \(list-price estimate\)<\/p>/,
   );
 
   const allPriced = buildReport(ledgerWithBreak(), prices, now, "assay");

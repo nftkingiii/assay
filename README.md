@@ -112,8 +112,9 @@ Costs are USD floats and `null` when the model's price is unknown or there is
 no passing change; `null` never means zero. `passRate` is a fraction or `null`
 when no change was tested. `reworkCost` is `null` when there were no breaks.
 When some turns are priced and some are not, the totals stay `null` and
-`pricedOnly` becomes `{ "cost", "changes", "totalChanges" }` for the priced
-turns only, matching the "Priced turns only" line in the table and the report.
+`pricedOnly` becomes `{ "cost", "turns", "totalTurns", "changes", "totalChanges" }`
+for the priced turns only, matching the "Priced turns only" line in the table
+and the report (a priced turn that changed no files still counts as a turn).
 Gate on `totals.breaks`, `totals.passRate` or `totals.costPerPassingChange` as
 your CI needs.
 

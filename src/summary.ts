@@ -22,6 +22,10 @@ export interface ModelStats {
 export interface PricedOnly {
   /** USD list-price estimate of the turns whose model has a price. */
   cost: number;
+  /** Turns whose model has a price. */
+  turns: number;
+  /** All turns in the ledger. */
+  totalTurns: number;
   /** Changes among those priced turns. */
   changes: number;
   /** All changes in the ledger. */
@@ -163,7 +167,13 @@ export function summarize(rows: LedgerRow[], prices: PricesFile | null): Summary
   const backfilledTurns = rows.filter((row) => row.backfilled === true).map((row) => row.turn);
   const pricedOnly: PricedOnly | null =
     pricedTurns > 0 && unpricedTurns > 0
-      ? { cost: pricedCost, changes: pricedChanges, totalChanges: totals.changes }
+      ? {
+          cost: pricedCost,
+          turns: pricedTurns,
+          totalTurns: totals.turns,
+          changes: pricedChanges,
+          totalChanges: totals.changes,
+        }
       : null;
 
   return { models, totals, pendingTests, pendingTurns, backfilledTurns, pricedOnly, prices };
@@ -189,6 +199,11 @@ const RESET = "\u001b[0m";
 
 function breaksText(count: number): string {
   return count === 0 ? "0" : `${count} BROKE`;
+}
+
+/** One labelled line for the priced subset; used by the summary and the report. */
+export function pricedOnlyLine(pricedOnly: PricedOnly): string {
+  return `Priced turns only: ${formatUsd(pricedOnly.cost)} for ${pricedOnly.turns} of ${pricedOnly.totalTurns} turns, covering ${pricedOnly.changes} of ${pricedOnly.totalChanges} changes (list-price estimate)`;
 }
 
 export interface SummaryFormatOptions {
@@ -264,9 +279,7 @@ export function formatSummary(summary: Summary, options: SummaryFormatOptions = 
 
   if (summary.pricedOnly !== null) {
     lines.push("");
-    lines.push(
-      `Priced turns only: ${formatUsd(summary.pricedOnly.cost)} across ${summary.pricedOnly.changes} of ${summary.pricedOnly.totalChanges} changes (list-price estimate)`,
-    );
+    lines.push(pricedOnlyLine(summary.pricedOnly));
   }
 
   if (summary.pendingTurns.length > 0) {

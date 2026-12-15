@@ -8,7 +8,7 @@ import type { LedgerRow, TestResult, TestStatus } from "./ledger.js";
 import { readConfig } from "./config.js";
 import { formatUsd, loadPrices } from "./prices.js";
 import type { PricesFile } from "./prices.js";
-import { summarize } from "./summary.js";
+import { pricedOnlyLine, summarize } from "./summary.js";
 import type { ModelStats, Summary } from "./summary.js";
 
 function esc(value: string): string {
@@ -102,7 +102,7 @@ function verdictStamp(summary: Summary): string {
   const pricedOnly =
     summary.pricedOnly === null
       ? ""
-      : `<p class="priced-only">Priced turns only: ${esc(formatUsd(summary.pricedOnly.cost))} across ${summary.pricedOnly.changes} of ${summary.pricedOnly.totalChanges} changes (list-price estimate)</p>`;
+      : `<p class="priced-only">${esc(pricedOnlyLine(summary.pricedOnly))}</p>`;
   return `<section class="stamp" aria-labelledby="answer">
     <h2 id="answer" class="sr-only">The answer</h2>
     <p class="stamp-text">${esc(answerSentence(summary))}</p>
