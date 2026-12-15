@@ -1,0 +1,105 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { gitRoot } from "./git.js";
+
+function readFlagValue(args: string[], flag: string): string | null {
+  const index = args.indexOf(flag);
+  if (index === -1 || index + 1 >= args.length) return null;
+  return args[index + 1] ?? null;
+}
+
+function shellQuote(path: string): string {
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(path)) return path;
+  return `'${path.replaceAll("'", `'\\''`)}'`;
+}
+
+function mergeGitignore(root: string, line: string): void {
+  const gitignorePath = join(root, ".gitignore");
+  if (!existsSync(gitignorePath)) return;
+  const existing = readFileSync(gitignorePath, "utf8");
+  const lines = existing.split("\n").map((entry) => entry.trim());
+  if (lines.includes(line)) return;
+  appendFileSync(gitignorePath, (existing.endsWith("\n") || existing === "" ? "" : "\n") + line + "\n");
+}
+
+export interface InitOptions {
+  hookTimeoutSec?: number;
+}
+
+/**
+ * Set up .assay/config.json and merge a Stop hook into .claude/settings.local.json
+ * without touching any other settings. Returns a description of what changed.
+ */
+export function init(args: string[], options: InitOptions = {}): string[] {
+  const testCommand = readFlagValue(args, "--test");
+  if (testCommand === null) {
+    throw new Error('Usage: assay init --test "<command>"');
+  }
+  const cwd = process.cwd();
+  const root = gitRoot(cwd) ?? cwd;
+
+  const cliPath = resolve(process.argv[1] ?? "");
+  if (!existsSync(cliPath)) {
+    throw new Error(`Cannot find the assay CLI at ${cliPath}. Run npm run build first.`);
+  }
+
+  const assayDir = join(root, ".assay");
+  mkdirSync(assayDir, { recursive: true });
+  const configPath = join(assayDir, "config.json");
+  let config: Record<string, unknown> = {};
+  if (existsSync(configPath)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"));
+      if (typeof parsed === "object" && parsed !== null) config = parsed as Record<string, unknown>;
+    } catch {
+      // Start a fresh config if the old one is unreadable.
+    }
+  }
+  config["testCommand"] = testCommand;
+  if (config["timeoutSec"] === undefined) config["timeoutSec"] = 300;
+  writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n");
+
+  const claudeDir = join(root, ".claude");
+  mkdirSync(claudeDir, { recursive: true });
+  const settingsPath = join(claudeDir, "settings.local.json");
+  let settings: Record<string, unknown> = {};
+  if (existsSync(settingsPath)) {
+    settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+  }
+  const hooks = (settings["hooks"] ?? {}) as Record<string, unknown>;
+  const stopGroups = Array.isArray(hooks["Stop"]) ? (hooks["Stop"] as Array<Record<string, unknown>>) : [];
+
+  const command = `node ${shellQuote(cliPath)} record`;
+  const alreadyPresent = stopGroups.some(
+    (group) =>
+      Array.isArray(group["hooks"]) &&
+      (group["hooks"] as Array<Record<string, unknown>>).some((hook) => hook["command"] === command),
+  );
+  if (!alreadyPresent) {
+    stopGroups.push({
+      matcher: "",
+      hooks: [{ type: "command", command, timeout: options.hookTimeoutSec ?? 10 }],
+    });
+  }
+  hooks["Stop"] = stopGroups;
+  settings["hooks"] = hooks;
+  writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
+
+  mergeGitignore(root, ".claude/settings.local.json");
+
+  return [
+    `Assay initialised in ${root}`,
+    `  config: ${join(".assay", "config.json")} (test command: ${testCommand}, timeout ${config["timeoutSec"]}s)`,
+    `  hook:   ${join(".claude", "settings.local.json")} Stop -> ${command}`,
+    `The hook records a ledger row after every Claude Code turn in this repo.`,
+  ];
+}
+
+export function runInit(args: string[]): void {
+  try {
+    for (const line of init(args)) console.log(line);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

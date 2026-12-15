@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.assay/
+.env
+HANDOFF.md
+PROJECT_STATE.md
+CLAUDE.local.md
+.claude/settings.local.json
