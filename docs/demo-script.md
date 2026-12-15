@@ -1,10 +1,12 @@
 # Assay demo script
 
 Six prompts to run with Claude Code on Nexus Auto inside the `tiny-api` sample.
-The run takes about 15 minutes. Prompt 4 is a **seeded failure**: it looks like
-a harmless simplification but breaks the month-end test on purpose, so the demo
-shows a real break and a real fix. This ledger is a demo, not organic usage;
-label it that way if you show it.
+The run takes about 15 minutes. Prompt 4 is a **seeded risk**: it looks like a
+harmless simplification and could break the month-end test. In the recorded
+run it did not break, because DeepSeek kept the clamp; that is the real result.
+A separate seeded run where the risky code is dictated in the prompt shows what
+a break looks like. Both ledgers are demos, not organic usage; label them that
+way if you show them.
 
 ## Setup (once)
 
@@ -44,13 +46,14 @@ Then start Claude Code in `~/tiny-api-demo` on Nexus Auto.
 
 ## What to show
 
-After prompt 4 the ledger has a turn with `tests: fail` and prompt 5 is its
-rework. In `~/tiny-api-demo`:
+In `~/tiny-api-demo`:
 
 ```bash
 assay summary
 assay report
 ```
 
-The report's flagged-turns section names the failing test and the rework cost.
-That is the moment to record for the video.
+If prompt 4 broke the test, the report's flagged-turns section names the
+failing test and the rework cost. In the recorded run it stayed green, so the
+flagged section is empty there; use `~/tiny-api-seeded` (the run with dictated
+code) when you want to show a flagged turn and its rework.

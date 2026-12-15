@@ -109,6 +109,11 @@ test("a missing price prints unknown, while no passing change prints n/a", () =>
   assert.doesNotMatch(noPass, /unknown/);
 });
 
+test("the config label appears under the summary title", () => {
+  const text = formatSummary(summarize([], prices), { label: "Seeded demo: dictated code" });
+  assert.equal(text.split("\n")[1], "Seeded demo: dictated code");
+});
+
 test("backfilled turns are listed", () => {
   const rows = [
     makeRow(1, { ...changed(), tests: testResult("pass"), backfilled: true }),

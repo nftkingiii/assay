@@ -42,6 +42,35 @@ function tailOf(output: string): string {
   return output.split("\n").slice(-TAIL_LINES).join("\n");
 }
 
+const FAIL_LINE = /^\s*not ok \d+ - /;
+const TAP_NOISE =
+  /^\s*(---|duration_ms:|type:|location:|failureType:|code:|name:|stack:|\.\.\.|operator:)/;
+
+/**
+ * Pull the real failures out of the full test output: every "not ok N - name"
+ * line plus the lines that state what was expected and what was actually seen.
+ * Capped at `maxLines` so the report card stays readable.
+ */
+export function extractFailingTests(output: string, maxLines = 12): string[] {
+  const lines = output.split("\n");
+  const found: string[] = [];
+  for (let i = 0; i < lines.length && found.length < maxLines; i++) {
+    const header = lines[i] ?? "";
+    if (!FAIL_LINE.test(header)) continue;
+    found.push(header.trim());
+    for (let j = i + 1; j < lines.length && found.length < maxLines; j++) {
+      const line = lines[j] ?? "";
+      if (FAIL_LINE.test(line)) break;
+      if (line.trim() === "" || TAP_NOISE.test(line)) continue;
+      if (/^\s*error:\s*\|-?\s*$/.test(line)) continue;
+      if (/expected|actual|!==|AssertionError|Error:/i.test(line)) {
+        found.push(line.trim());
+      }
+    }
+  }
+  return found;
+}
+
 interface RunOutcome {
   status: "pass" | "fail" | "timeout" | "error";
   output: string;
@@ -258,8 +287,17 @@ export async function runTestsForTurn(turn: number, useCheckpoint = false): Prom
         failed: counts.failed,
         durationMs: outcome.durationMs,
         outputTail: tailOf(outcome.output),
+        failingTests: extractFailingTests(outcome.output),
       };
-      updateRow(ledgerPath, turn, { tests: result });
+      const patch: Partial<typeof row> = { tests: result };
+      if (useCheckpoint) {
+        if (testsOf(row).status === "pending") {
+          patch.backfilled = true;
+        } else {
+          patch.failingTestsBackfilled = true;
+        }
+      }
+      updateRow(ledgerPath, turn, patch);
     } finally {
       if (worktree !== null) removeCheckpointWorktree(root, worktree);
       try {

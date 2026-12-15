@@ -4,7 +4,8 @@ import { basename, join } from "node:path";
 import { analyze } from "./attribution.js";
 import type { BreakInfo } from "./attribution.js";
 import { hasChange, readRows, testsOf } from "./ledger.js";
-import type { LedgerRow, TestStatus } from "./ledger.js";
+import type { LedgerRow, TestResult, TestStatus } from "./ledger.js";
+import { readConfig } from "./config.js";
 import { formatUsd, loadPrices } from "./prices.js";
 import type { PricesFile } from "./prices.js";
 import { summarize } from "./summary.js";
@@ -229,28 +230,35 @@ function backfilledNote(rows: LedgerRow[]): string {
   return `<p class="backfill-note"><span class="tag backfilled">backfilled</span> Turns ${turns.join(", ")}: test results were added later with <span class="mono">assay test-turn</span>.</p>`;
 }
 
-function failingLines(outputTail: string | null): string[] {
-  if (outputTail === null) return [];
-  const lines = outputTail.split("\n").filter((line) => line.trim() !== "");
+function failingLines(tests: TestResult): string[] {
+  const stored = tests.failingTests;
+  if (Array.isArray(stored) && stored.length > 0) return stored;
+  if (tests.outputTail === null) return [];
+  const lines = tests.outputTail.split("\n").filter((line) => line.trim() !== "");
   const interesting = lines.filter((line) =>
     /not ok|✖|FAIL|AssertionError|Error:|expected|actual/i.test(line),
   );
   return interesting.length > 0 ? interesting : lines.slice(-12);
 }
 
+function rangeText(turns: number[]): string {
+  if (turns.length === 0) return "";
+  const sorted = [...turns].sort((a, b) => a - b);
+  const contiguous = sorted.every((turn, index) => index === 0 || turn === sorted[index - 1]! + 1);
+  if (contiguous && sorted.length > 1) return `${sorted[0]}-${sorted.at(-1)}`;
+  return sorted.join(", ");
+}
+
 function breakChain(entry: BreakInfo, row: LedgerRow): string {
   const failed = testsOf(row).failed;
   const broke = failed === null ? "broke the tests" : `broke ${plural(failed, "test")}`;
-  const rework =
+  const first = `Turn ${row.turn} (${row.model}) ${broke}.`;
+  const fix =
     entry.reworkTurns.length === 0
-      ? "no rework turns yet"
-      : `rework turns ${entry.reworkTurns.map((turn) => turn).join(", ")}`;
-  const green =
-    entry.reworkTurns.length === 0
-      ? "no green yet"
-      : `green at turn ${entry.reworkTurns.at(-1)}`;
+      ? "No rework turn yet."
+      : `${entry.reworkTurns.length === 1 ? "Turn" : "Turns"} ${rangeText(entry.reworkTurns)} fixed it.`;
   const cost = entry.reworkCost === null ? "unknown" : formatUsd(entry.reworkCost);
-  return `Turn ${row.turn} (${row.model}) ${broke} -> ${rework} -> ${green}. Rework cost ${cost} (list-price estimate).`;
+  return `${first} ${fix} Rework cost ${cost} (list-price estimate).`;
 }
 
 function flaggedTurns(rows: LedgerRow[], breaks: BreakInfo[]): string {
@@ -273,13 +281,17 @@ function flaggedTurns(rows: LedgerRow[], breaks: BreakInfo[]): string {
             )
             .join("")}${row.files.length > 8 ? `<li class="muted">and ${row.files.length - 8} more</li>` : ""}</ul>`;
 
-    const lines = failingLines(status.outputTail);
+    const lines = failingLines(status);
     const shown = lines.slice(0, 12);
     const rest = lines.slice(12);
     const output =
       lines.length === 0
         ? ""
-        : `<h4>Failing test lines</h4>
+        : `<h4>Failing test lines${
+            row.failingTestsBackfilled === true
+              ? ` <span class="tag backfilled">backfilled</span>`
+              : ""
+          }</h4>
       <pre class="output">${esc(shown.join("\n"))}</pre>${
         rest.length > 0
           ? `<details><summary>show all ${lines.length} lines</summary><pre class="output">${esc(rest.join("\n"))}</pre></details>`
@@ -335,6 +347,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
 h4 { font-size: 13px; font-weight: 600; margin: 10px 0 4px; color: var(--muted); }
 p { margin: 0 0 8px; }
 .sub, .muted { color: var(--muted); }
+.report-label { margin: 0 0 2px; }
 .mono, .num { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-variant-numeric: tabular-nums; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -471,6 +484,7 @@ export function buildReport(
   prices: PricesFile | null,
   generatedAt: Date,
   repoName = "repository",
+  label: string | null = null,
 ): string {
   const ordered = [...rows].sort((a, b) => a.turn - b.turn);
   const summary = summarize(ordered, prices);
@@ -498,6 +512,7 @@ export function buildReport(
 <div class="page">
   <header>
     <h1>Assay report</h1>
+    ${label === null ? "" : `<p class="sub report-label">${esc(label)}</p>`}
     <p class="sub">${esc(repoName)} · ${esc(date)} · ${plural(ordered.length, "turn")}</p>
   </header>
 
@@ -535,7 +550,8 @@ export function writeReport(root: string, open: boolean): { path: string; html: 
   const ledgerPath = join(root, ".assay", "ledger.jsonl");
   const rows = readRows(ledgerPath);
   const prices = loadPrices(root);
-  const html = buildReport(rows, prices, new Date(), basename(root));
+  const label = readConfig(root)?.label ?? null;
+  const html = buildReport(rows, prices, new Date(), basename(root), label);
   const path = join(root, ".assay", "report.html");
   mkdirSync(join(root, ".assay"), { recursive: true });
   writeFileSync(path, html);

@@ -4,6 +4,8 @@ import { join } from "node:path";
 export interface AssayConfig {
   testCommand: string;
   timeoutSec: number;
+  /** Optional human note shown in the report header and the summary. */
+  label?: string;
 }
 
 export const DEFAULT_TIMEOUT_SEC = 300;
@@ -25,7 +27,11 @@ export function readConfig(root: string): AssayConfig | null {
       typeof obj["timeoutSec"] === "number" && obj["timeoutSec"] > 0
         ? obj["timeoutSec"]
         : DEFAULT_TIMEOUT_SEC;
-    return { testCommand, timeoutSec };
+    const label =
+      typeof obj["label"] === "string" && obj["label"].trim() !== ""
+        ? obj["label"].trim()
+        : undefined;
+    return { testCommand, timeoutSec, ...(label === undefined ? {} : { label }) };
   } catch {
     return null;
   }

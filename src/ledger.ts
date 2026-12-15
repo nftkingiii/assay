@@ -16,10 +16,19 @@ export interface TestResult {
   failed: number | null;
   durationMs: number | null;
   outputTail: string | null;
+  /** Real failure lines pulled from the full test output, capped at 12. */
+  failingTests?: string[] | null;
 }
 
 export function pendingTests(): TestResult {
-  return { status: "pending", passed: null, failed: null, durationMs: null, outputTail: null };
+  return {
+    status: "pending",
+    passed: null,
+    failed: null,
+    durationMs: null,
+    outputTail: null,
+    failingTests: null,
+  };
 }
 
 export function noChangeTests(): TestResult {
@@ -29,6 +38,7 @@ export function noChangeTests(): TestResult {
     failed: null,
     durationMs: null,
     outputTail: null,
+    failingTests: null,
   };
 }
 
@@ -50,6 +60,8 @@ export interface LedgerRow {
   explain?: { text: string; model: string; at: string };
   /** True when the test result was added later with `assay test-turn`. */
   backfilled?: boolean;
+  /** True when only the failing-test detail was added later with `assay test-turn --checkpoint`. */
+  failingTestsBackfilled?: boolean;
 }
 
 /** Normalise the legacy string form of `tests` into a TestResult. */

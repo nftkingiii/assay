@@ -3,6 +3,7 @@ import { hasChange, readRows, testsOf } from "./ledger.js";
 import type { LedgerRow } from "./ledger.js";
 import { costOf, formatUsd, loadPrices } from "./prices.js";
 import type { PricesFile } from "./prices.js";
+import { readConfig } from "./config.js";
 import { join } from "node:path";
 
 export interface ModelStats {
@@ -166,12 +167,17 @@ function breaksText(count: number): string {
 export interface SummaryFormatOptions {
   /** Colour is only used when stdout is a TTY and NO_COLOR is unset. */
   color?: boolean;
+  /** Optional note from .assay/config.json, printed under the title. */
+  label?: string | null;
 }
 
 export function formatSummary(summary: Summary, options: SummaryFormatOptions = {}): string {
   const color = options.color === true;
   const lines: string[] = [];
   lines.push("Assay summary (list-price estimate)");
+  if (typeof options.label === "string" && options.label !== "") {
+    lines.push(options.label);
+  }
   if (summary.prices === null) {
     lines.push("No price file found (.assay/prices.json or prices.default.json): costs are unknown.");
   } else {
@@ -253,5 +259,6 @@ function turnList(turns: number[]): string {
 
 export function runSummary(root: string, options: SummaryFormatOptions = {}): string {
   const rows = readRows(join(root, ".assay", "ledger.jsonl"));
-  return formatSummary(summarize(rows, loadPrices(root)), options);
+  const label = readConfig(root)?.label ?? null;
+  return formatSummary(summarize(rows, loadPrices(root)), { ...options, label });
 }

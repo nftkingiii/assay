@@ -10,7 +10,8 @@ import { gitRoot } from "./git.js";
 const USAGE = `assay — did the cheaper model's work hold up?
 
 Usage:
-  assay init --test "<command>"   Set up .assay config, prices and the Stop hook in this repo
+  assay init --test "<command>" [--label "<note>"]
+                                  Set up .assay config, prices and the Stop hook in this repo
   assay record                    Record the turn that just ended (called by the Stop hook)
   assay summary                   Per-model table: pass rate, breaks, rework cost, cost per passing change
   assay report [--open]           Write a self-contained HTML report to .assay/report.html

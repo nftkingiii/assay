@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendRow, readRows, testsOf } from "../src/ledger.js";
 import { createCheckpoint } from "../src/git.js";
-import { runTestCommand, runTestsForTurn } from "../src/worker.js";
+import { extractFailingTests, runTestCommand, runTestsForTurn } from "../src/worker.js";
 import { changed, makeRow, testResult } from "./helpers.js";
 
 function makeRepo(testCommand: string, timeoutSec = 10): string {
@@ -27,6 +27,67 @@ function withCwd<T>(dir: string, fn: () => Promise<T>): Promise<T> {
   process.chdir(dir);
   return fn().finally(() => process.chdir(previous));
 }
+
+test("extractFailingTests pulls the failure line and its expected/actual values", () => {
+  const output = [
+    "TAP version 13",
+    "not ok 4 - addMonths clamps 31 January to the end of February",
+    "  ---",
+    "  duration_ms: 1.2",
+    "  type: 'test'",
+    "  failureType: 'testCodeFailure'",
+    "  error: |-",
+    "    Expected values to be strictly equal:",
+    "",
+    "    '2026-03-03' !== '2026-02-28'",
+    "  code: 'ERR_ASSERTION'",
+    "  name: 'AssertionError'",
+    "  ...",
+    "not ok 5 - another case",
+    "  error: |-",
+    "    expected 2, got 3",
+    "1..5",
+  ].join("\n");
+  const failing = extractFailingTests(output);
+  assert.deepEqual(failing, [
+    "not ok 4 - addMonths clamps 31 January to the end of February",
+    "Expected values to be strictly equal:",
+    "'2026-03-03' !== '2026-02-28'",
+    "not ok 5 - another case",
+    "expected 2, got 3",
+  ]);
+});
+
+test("extractFailingTests is capped at 12 lines", () => {
+  const output = Array.from(
+    { length: 10 },
+    (_, index) => `not ok ${index + 1} - case ${index + 1}\n  expected 1, got 2`,
+  ).join("\n");
+  assert.equal(extractFailingTests(output).length, 12);
+});
+
+test("extractFailingTests returns nothing for a passing run", () => {
+  assert.deepEqual(extractFailingTests("# pass 3\n# fail 0\nok 1 - fine"), []);
+});
+
+test("a failing test run records the real failing lines", async () => {
+  const dir = makeRepo(
+    'node -e "console.log(\'not ok 1 - clamps the month\'); console.log(\'  expected 2026-02-28, got 2026-03-03\'); process.exit(1)"',
+  );
+  try {
+    appendRow(join(dir, ".assay", "ledger.jsonl"), makeRow(1, { ...changed(), tests: testResult("pending") }));
+    await withCwd(dir, () => runTestsForTurn(1));
+
+    const tests = testsOf(readRows(join(dir, ".assay", "ledger.jsonl"))[0]!);
+    assert.equal(tests.status, "fail");
+    assert.deepEqual(tests.failingTests, [
+      "not ok 1 - clamps the month",
+      "expected 2026-02-28, got 2026-03-03",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("a passing test run is written back to the turn's row with counts and a tail", async () => {
   const dir = makeRepo('node -e "console.log(\'# pass 3\'); console.log(\'# fail 0\')"');
@@ -132,8 +193,54 @@ test("checkpoint mode tests the turn's saved tree, not the current working tree"
 
     const rows = readRows(ledgerPath);
     assert.equal(testsOf(rows[0]!).status, "pass", "checkpoint tree has 'old'");
+    assert.equal(rows[0]!.backfilled, true, "a pending row filled later is backfilled");
     assert.equal(testsOf(rows[1]!).status, "fail", "working tree has 'hello'");
     assert.equal(readFileSync(join(dir, "a.txt"), "utf8"), "hello\n", "working tree untouched");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a checkpoint rerun of a tested turn marks only the failing detail as backfilled", async () => {
+  const dir = makeRepo('node -e "process.exit(0)"');
+  try {
+    const ledgerPath = join(dir, ".assay", "ledger.jsonl");
+    const checkpoint = createCheckpoint(dir, 1, null);
+    appendRow(
+      ledgerPath,
+      makeRow(1, {
+        ...changed(),
+        checkpoint,
+        tests: {
+          status: "fail",
+          passed: 0,
+          failed: 1,
+          durationMs: 5,
+          outputTail: "# fail 1",
+          failingTests: null,
+        },
+      }),
+    );
+
+    // A failing command that prints a real TAP failure line.
+    writeFileSync(
+      join(dir, ".assay", "config.json"),
+      JSON.stringify({
+        testCommand:
+          'node -e "console.log(\'not ok 1 - clamps the month\'); console.log(\'  expected 2026-02-28, got 2026-03-03\'); process.exit(1)"',
+        timeoutSec: 10,
+      }),
+    );
+
+    await withCwd(dir, () => runTestsForTurn(1, true));
+
+    const row = readRows(ledgerPath)[0]!;
+    assert.equal(row.backfilled, undefined);
+    assert.equal(row.failingTestsBackfilled, true);
+    assert.deepEqual(testsOf(row).failingTests, [
+      "not ok 1 - clamps the month",
+      "expected 2026-02-28, got 2026-03-03",
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

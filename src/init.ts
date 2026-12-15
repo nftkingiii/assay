@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, copyFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gitRoot } from "./git.js";
 import { packageDefaultPricesPath } from "./prices.js";
@@ -28,6 +28,21 @@ function mergeGitignoreLine(root: string, line: string): void {
 
 export interface InitOptions {
   hookTimeoutSec?: number;
+  /** The CLI path to register; defaults to the running script. */
+  cliPath?: string;
+}
+
+/** True when a hook command runs this assay CLI's `record` (through links too). */
+function isAssayRecordHook(hook: Record<string, unknown>, realCliPath: string): boolean {
+  const command = typeof hook["command"] === "string" ? hook["command"] : "";
+  const match = /^node\s+(?:'([^']+)'|"([^"]+)"|(\S+))\s+record$/.exec(command);
+  if (match === null) return false;
+  const path = match[1] ?? match[2] ?? match[3] ?? "";
+  try {
+    return realpathSync(path) === realCliPath;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -37,15 +52,19 @@ export interface InitOptions {
 export function init(args: string[], options: InitOptions = {}): string[] {
   const testCommand = readFlagValue(args, "--test");
   if (testCommand === null) {
-    throw new Error('Usage: assay init --test "<command>"');
+    throw new Error('Usage: assay init --test "<command>" [--label "<note>"]');
   }
   const cwd = process.cwd();
   const root = gitRoot(cwd) ?? cwd;
 
-  const cliPath = resolve(process.argv[1] ?? "");
+  const cliPath = resolve(options.cliPath ?? process.argv[1] ?? "");
   if (!existsSync(cliPath)) {
     throw new Error(`Cannot find the assay CLI at ${cliPath}. Run npm run build first.`);
   }
+  // Follow a linked binary back to the real CLI so the hook command stays the
+  // same across runs and is not added twice.
+  const realCliPath = realpathSync(cliPath);
+  const label = readFlagValue(args, "--label");
 
   const assayDir = join(root, ".assay");
   mkdirSync(assayDir, { recursive: true });
@@ -61,6 +80,7 @@ export function init(args: string[], options: InitOptions = {}): string[] {
   }
   config["testCommand"] = testCommand;
   if (config["timeoutSec"] === undefined) config["timeoutSec"] = 300;
+  if (label !== null && label.trim() !== "") config["label"] = label.trim();
   writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n");
 
   const pricesPath = join(assayDir, "prices.json");
@@ -85,12 +105,33 @@ export function init(args: string[], options: InitOptions = {}): string[] {
   const hooks = (settings["hooks"] ?? {}) as Record<string, unknown>;
   const stopGroups = Array.isArray(hooks["Stop"]) ? (hooks["Stop"] as Array<Record<string, unknown>>) : [];
 
-  const command = `node ${shellQuote(cliPath)} record`;
-  const alreadyPresent = stopGroups.some(
-    (group) =>
-      Array.isArray(group["hooks"]) &&
-      (group["hooks"] as Array<Record<string, unknown>>).some((hook) => hook["command"] === command),
-  );
+  const command = `node ${shellQuote(realCliPath)} record`;
+  let alreadyPresent = false;
+  const keptGroups: Array<Record<string, unknown>> = [];
+  for (const group of stopGroups) {
+    const groupHooks = group["hooks"];
+    if (!Array.isArray(groupHooks)) {
+      keptGroups.push(group);
+      continue;
+    }
+    const keptHooks: Array<Record<string, unknown>> = [];
+    for (const hook of groupHooks as Array<Record<string, unknown>>) {
+      if (isAssayRecordHook(hook, realCliPath)) {
+        if (alreadyPresent) continue; // drop a duplicate assay hook
+        // Rewrite a hook registered through a symlink to the canonical path.
+        hook["command"] = command;
+        alreadyPresent = true;
+        keptHooks.push(hook);
+      } else {
+        keptHooks.push(hook);
+      }
+    }
+    if (keptHooks.length > 0) {
+      group["hooks"] = keptHooks;
+      keptGroups.push(group);
+    }
+  }
+  stopGroups.splice(0, stopGroups.length, ...keptGroups);
   if (!alreadyPresent) {
     stopGroups.push({
       matcher: "",
@@ -107,6 +148,7 @@ export function init(args: string[], options: InitOptions = {}): string[] {
   return [
     `Assay initialised in ${root}`,
     `  config: ${join(".assay", "config.json")} (test command: ${testCommand}, timeout ${config["timeoutSec"]}s)`,
+    ...(typeof config["label"] === "string" ? [`  label:  ${config["label"]}`] : []),
     `  prices: ${pricesNote}`,
     `  hook:   ${join(".claude", "settings.local.json")} Stop -> ${command}`,
     `The hook records a ledger row after every Claude Code turn in this repo.`,

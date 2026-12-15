@@ -147,10 +147,76 @@ test("a break card shows the chain, diff stat, failing lines and cost", () => {
   const html = buildReport(ledgerWithBreak(), prices, now, "assay");
   assert.match(
     html,
-    /Turn 2 \(glm-5p3-flash\) broke 1 test -&gt; rework turns 3 -&gt; green at turn 3\. Rework cost \$1\.00 \(list-price estimate\)\./,
+    /Turn 2 \(glm-5p3-flash\) broke 1 test\. Turn 3 fixed it\. Rework cost \$1\.00 \(list-price estimate\)\./,
   );
   assert.match(html, /src\/date\.ts/);
   assert.match(html, /not ok 10 - parses end of month/);
+  assert.doesNotMatch(html, /-&gt;/);
+});
+
+test("several rework turns are shown as a range", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass") }),
+    makeRow(2, { ...changed(), tests: testResult("fail") }),
+    makeRow(3, { ...changed(), tests: testResult("fail") }),
+    makeRow(4, { ...changed(), tests: testResult("pass") }),
+  ];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, /Turn 2 \(glm-5p3-flash\) broke 1 test\. Turns 3-4 fixed it\./);
+});
+
+test("stored failing test lines are rendered on the card", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass") }),
+    makeRow(2, {
+      ...changed(),
+      tests: {
+        status: "fail",
+        passed: 3,
+        failed: 1,
+        durationMs: 20,
+        outputTail: "# fail 1",
+        failingTests: [
+          "not ok 4 - addMonths clamps 31 January to the end of February",
+          "Expected values to be strictly equal:",
+          "'2026-03-03' !== '2026-02-28'",
+        ],
+      },
+    }),
+    makeRow(3, { ...changed(), tests: testResult("pass") }),
+  ];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, /not ok 4 - addMonths clamps 31 January to the end of February/);
+  assert.match(html, /'2026-03-03' !== '2026-02-28'/);
+});
+
+test("a backfilled failing-test detail is tagged", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass") }),
+    makeRow(2, {
+      ...changed(),
+      tests: {
+        status: "fail",
+        passed: 0,
+        failed: 1,
+        durationMs: 10,
+        outputTail: null,
+        failingTests: ["not ok 1 - x"],
+      },
+      failingTestsBackfilled: true,
+    }),
+    makeRow(3, { ...changed(), tests: testResult("pass") }),
+  ];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, /<h4>Failing test lines <span class="tag backfilled">backfilled<\/span><\/h4>/);
+});
+
+test("the config label is a muted line under the title", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay", "Seeded demo: dictated code");
+  assert.match(
+    html,
+    /<h1>Assay report<\/h1>\s*<p class="sub report-label">Seeded demo: dictated code<\/p>\s*<p class="sub">/,
+  );
 });
 
 test("long failing output is cut at 12 lines with show all", () => {
