@@ -194,19 +194,41 @@ path:
 jq -r '[.turn, .timestamp, .model, .sessionId] | @tsv' .assay/ledger.jsonl
 ```
 
-Paste the real output below; nothing in this section is rounded or edited.
+The output below is exactly as printed; nothing in this section is rounded or
+edited.
 
 Dogfood ledger:
 
 ```
-<paste the output of `cd ~/assay && assay summary` here>
+Assay summary (list-price estimate)
+Prices read 2026-12-15 from https://fireworks.ai/pricing. All costs are list-price estimates.
+
+Model                               Turns  Changes  Pass rate  Breaks  Rework cost  Cost per passing change
+----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
+deepseek-v4p1-flash-1017-ultrafast     11       11       100%       0          n/a                    $0.19
+glm-5p3-flash                           1        1       100%       0          n/a                    $0.29
+----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
+Total                                  12       12       100%       0          n/a                    $0.19
+
+Backfilled turns: #1, #2 (test results were added later with assay test-turn).
 ```
 
 Gasward run:
 
 ```
-<paste the output of `cd ~/gasward && assay summary` here>
+Assay summary (list-price estimate)
+Real use: Gasward, my own project, coded on Nexus Auto
+Prices read 2026-12-15 from https://fireworks.ai/pricing. All costs are list-price estimates.
+
+Model                               Turns  Changes  Pass rate  Breaks  Rework cost  Cost per passing change
+----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
+deepseek-v4p1-flash-1017-ultrafast      5        4       100%       0          n/a                    $0.02
+glm-5p3                                 3        3       100%       0          n/a                    $0.69
+----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
+Total                                   8        7       100%       0          n/a                    $0.31
 ```
+
+In the Gasward run, DeepSeek's cost per passing change was $0.02 and GLM 5.3's was $0.69.
 
 The `examples/tiny-api` demo ledgers are separate and seeded; see the next
 section.
