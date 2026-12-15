@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendRow, lastRowForSession, parseHookInput, readRows } from "../src/ledger.js";
@@ -41,6 +41,20 @@ test("appendRow writes one JSON line per row and readRows skips bad lines", () =
 
 test("readRows on a missing file returns an empty list", () => {
   assert.deepEqual(readRows("/tmp/assay-does-not-exist-anywhere.jsonl"), []);
+});
+
+test("readRows names the file when it cannot be read", () => {
+  const dir = mkdtempSync(join(tmpdir(), "assay-ledger-test-"));
+  try {
+    const path = join(dir, "ledger-as-directory");
+    mkdirSync(path);
+    assert.throws(() => readRows(path), (error: Error) => {
+      assert.match(error.message, new RegExp(`Could not read .*ledger-as-directory`));
+      return true;
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("lastRowForSession finds the newest row for that session", () => {

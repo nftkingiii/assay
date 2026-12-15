@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { analyze } from "./attribution.js";
 import type { BreakInfo } from "./attribution.js";
 import { hasChange, readRows, testsOf } from "./ledger.js";
@@ -27,18 +27,28 @@ const STATUS_LABEL: Record<TestStatus, string> = {
   fail: "Fail",
   timeout: "Timeout",
   error: "Error",
-  pending: "Pending",
+  pending: "Tests running",
   "not run (no change)": "No change",
 };
 
-const STATUS_CLASS: Record<TestStatus, string> = {
+const TIMELINE_LABEL: Record<TestStatus, string> = {
   pass: "pass",
   fail: "fail",
-  timeout: "fail",
-  error: "fail",
-  pending: "pending",
-  "not run (no change)": "muted",
+  timeout: "timeout",
+  error: "error",
+  pending: "running",
+  "not run (no change)": "no change",
 };
+
+function fillFor(status: TestStatus): string {
+  return status === "pass" ? "#1f5f4f" : status === "fail" || status === "timeout" || status === "error" ? "#8f3a2a" : "#d9dde1";
+}
+
+function shortModel(model: string): string {
+  const parts = model.split("-");
+  const short = parts.slice(0, 2).join("-");
+  return short.length > 16 ? `${short.slice(0, 15)}.` : short;
+}
 
 function answerSentence(summary: Summary): string {
   const { totals } = summary;
@@ -50,18 +60,12 @@ function answerSentence(summary: Summary): string {
   }
 
   const parts: string[] = [];
-  parts.push(
-    `${plural(totals.changes, "change")} recorded across ${plural(totals.turns, "turn")}.`,
-  );
-  parts.push(
-    `${totals.passedChanges} of ${totals.changes} passed the project's tests.`,
-  );
+  parts.push(`${plural(totals.changes, "change")} recorded across ${plural(totals.turns, "turn")}.`);
+  parts.push(`${totals.passedChanges} of ${totals.changes} passed the project's tests.`);
   if (totals.breaks > 0) {
     const cost =
       totals.reworkCost === null ? "an unknown cost" : `${formatUsd(totals.reworkCost)}`;
-    parts.push(
-      `${plural(totals.breaks, "change")} broke the tests, and fixing them cost ${cost}.`,
-    );
+    parts.push(`${plural(totals.breaks, "change")} broke the tests, and fixing them cost ${cost}.`);
   }
   parts.push(
     totals.costPerPassingChange === null
@@ -71,8 +75,33 @@ function answerSentence(summary: Summary): string {
   return parts.join(" ");
 }
 
-function badge(status: TestStatus): string {
-  return `<span class="badge ${STATUS_CLASS[status]}">${esc(STATUS_LABEL[status])}</span>`;
+function figure(value: string, label: string): string {
+  return `<div class="figure"><span class="fig-num">${esc(value)}</span><span class="fig-label">${esc(label)}</span></div>`;
+}
+
+function verdictStamp(summary: Summary): string {
+  const figures =
+    summary.totals.turns === 0
+      ? ""
+      : `<div class="figures">
+      ${figure(String(summary.totals.changes), "changes")}
+      ${figure(
+        summary.totals.passRate === null ? "n/a" : `${Math.round(summary.totals.passRate * 100)}%`,
+        "pass rate after change",
+      )}
+      ${figure(String(summary.totals.breaks), "breaks")}
+      ${figure(
+        summary.totals.costPerPassingChange === null
+          ? "n/a"
+          : formatUsd(summary.totals.costPerPassingChange),
+        "cost per passing change",
+      )}
+    </div>`;
+  return `<section class="stamp" aria-labelledby="answer">
+    <h2 id="answer" class="sr-only">The answer</h2>
+    <p class="stamp-text">${esc(answerSentence(summary))}</p>
+    ${figures}
+  </section>`;
 }
 
 function modelTable(summary: Summary): string {
@@ -119,32 +148,93 @@ function modelTable(summary: Summary): string {
 </div>`;
 }
 
+function costBars(summary: Summary): string {
+  if (summary.models.length === 0) return "";
+  const known = summary.models
+    .map((stats) => stats.costPerPassingChange)
+    .filter((value): value is number => value !== null);
+  const max = known.length === 0 ? 0 : Math.max(...known);
+
+  const rows = summary.models.map((stats) => {
+    const label = `<span class="bar-label">${esc(stats.model)}</span>`;
+    if (stats.costPerPassingChange === null) {
+      return `<div class="bar-row">${label}<svg class="bar" viewBox="0 0 300 22" role="img" aria-label="${esc(stats.model)}: cost per passing change unknown"><text x="0" y="15" class="bar-unknown">unknown</text></svg></div>`;
+    }
+    const width = max === 0 ? 0 : Math.max(2, Math.round((stats.costPerPassingChange / max) * 200));
+    const value = formatUsd(stats.costPerPassingChange);
+    return `<div class="bar-row">${label}<svg class="bar" viewBox="0 0 300 22" role="img" aria-label="${esc(stats.model)}: ${esc(value)} per passing change"><rect x="0" y="7" width="${width}" height="8" fill="#4b5563"></rect><text x="${width + 6}" y="15" class="bar-value">${esc(value)}</text></svg></div>`;
+  });
+
+  return `<div class="bars" aria-label="Cost per passing change by model">
+    ${rows.join("\n    ")}
+  </div>`;
+}
+
 function timeline(rows: LedgerRow[]): string {
   if (rows.length === 0) return `<p class="empty">No turns recorded yet.</p>`;
-  const items = rows.map((row) => {
+  const maxLines = Math.max(1, ...rows.map((row) => row.linesAdded + row.linesRemoved));
+  const columnWidth = 34;
+  const width = 16 + rows.length * columnWidth;
+  const parts: string[] = [];
+
+  rows.forEach((row, index) => {
     const status = testsOf(row).status;
-    const size = hasChange(row)
-      ? `<span class="mono">+${row.linesAdded} −${row.linesRemoved}</span>`
-      : `<span class="muted">no change</span>`;
-    const files = hasChange(row) ? plural(row.files.length, "file") : "";
-    return `<li class="turn">
-      <span class="turn-no mono">#${row.turn}</span>
-      <span class="turn-model">${esc(row.model)}</span>
-      <span class="turn-size">${size}<span class="files">${files === "" ? "" : ` · ${files}`}</span></span>
-      <span class="turn-status">${badge(status)}</span>
-    </li>`;
+    const lines = row.linesAdded + row.linesRemoved;
+    const height = hasChange(row)
+      ? Math.round(6 + (Math.log(1 + lines) / Math.log(1 + maxLines)) * 78)
+      : 4;
+    const x = 8 + index * columnWidth + 4;
+    const y = 100 - height;
+    const title = `Turn ${row.turn} · ${row.model} · ${STATUS_LABEL[status]} · +${row.linesAdded} −${row.linesRemoved}${row.backfilled === true ? " · backfilled" : ""}`;
+    const dashed =
+      row.backfilled === true
+        ? `<rect x="${x - 2}" y="${y - 2}" width="22" height="${height + 4}" fill="none" stroke="#9aa3ad" stroke-dasharray="3 2"></rect>`
+        : "";
+    parts.push(`<g>
+      <title>${esc(title)}</title>
+      <rect x="${x}" y="${y}" width="18" height="${height}" fill="${fillFor(status)}"></rect>
+      ${dashed}
+      <text x="${x + 9}" y="114" class="tl-label">${esc(TIMELINE_LABEL[status])}</text>
+      <text x="${x + 9}" y="126" class="tl-turn">#${row.turn}</text>
+      <text x="${x + 9}" y="137" class="tl-model">${esc(shortModel(row.model))}</text>
+    </g>`);
   });
-  return `<ol class="timeline">\n${items.join("\n")}\n</ol>`;
+
+  return `<div class="timeline-wrap">
+    <svg class="timeline" width="${width}" height="146" viewBox="0 0 ${width} 146" role="img" aria-label="Turn timeline: ${plural(rows.length, "turn")}, bar height by lines changed">
+      ${parts.join("\n      ")}
+    </svg>
+  </div>`;
+}
+
+function backfilledNote(rows: LedgerRow[]): string {
+  const turns = rows.filter((row) => row.backfilled === true).map((row) => `#${row.turn}`);
+  if (turns.length === 0) return "";
+  return `<p class="backfill-note"><span class="tag backfilled">backfilled</span> Turns ${turns.join(", ")}: test results were added later with <span class="mono">assay test-turn</span>.</p>`;
 }
 
 function failingLines(outputTail: string | null): string[] {
   if (outputTail === null) return [];
-  const lines = outputTail.split("\n");
+  const lines = outputTail.split("\n").filter((line) => line.trim() !== "");
   const interesting = lines.filter((line) =>
     /not ok|✖|FAIL|AssertionError|Error:|expected|actual/i.test(line),
   );
-  if (interesting.length > 0) return interesting.slice(-8);
-  return lines.filter((line) => line.trim() !== "").slice(-6);
+  return interesting.length > 0 ? interesting : lines.slice(-12);
+}
+
+function breakChain(entry: BreakInfo, row: LedgerRow): string {
+  const failed = testsOf(row).failed;
+  const broke = failed === null ? "broke the tests" : `broke ${plural(failed, "test")}`;
+  const rework =
+    entry.reworkTurns.length === 0
+      ? "no rework turns yet"
+      : `rework turns ${entry.reworkTurns.map((turn) => turn).join(", ")}`;
+  const green =
+    entry.reworkTurns.length === 0
+      ? "no green yet"
+      : `green at turn ${entry.reworkTurns.at(-1)}`;
+  const cost = entry.reworkCost === null ? "unknown" : formatUsd(entry.reworkCost);
+  return `Turn ${row.turn} (${row.model}) ${broke} -> ${rework} -> ${green}. Rework cost ${cost} (list-price estimate).`;
 }
 
 function flaggedTurns(rows: LedgerRow[], breaks: BreakInfo[]): string {
@@ -163,26 +253,28 @@ function flaggedTurns(rows: LedgerRow[], breaks: BreakInfo[]): string {
             .slice(0, 8)
             .map(
               (file) =>
-                `<li><span class="mono-path">${esc(file.path)}</span> <span class="mono muted">+${file.added} −${file.removed}</span></li>`,
+                `<li><span class="mono">${esc(file.path)}</span> <span class="mono muted">+${file.added} −${file.removed}</span></li>`,
             )
             .join("")}${row.files.length > 8 ? `<li class="muted">and ${row.files.length - 8} more</li>` : ""}</ul>`;
+
     const lines = failingLines(status.outputTail);
+    const shown = lines.slice(0, 12);
+    const rest = lines.slice(12);
     const output =
       lines.length === 0
         ? ""
-        : `<pre class="output">${esc(lines.join("\n"))}</pre>`;
-    const rework =
-      entry.reworkTurns.length === 0
-        ? `<p class="muted">No fix recorded yet.</p>`
-        : `<p>Rework in ${entry.reworkTurns.map((turn) => `#${turn}`).join(", ")}. Rework cost: ${
-            entry.reworkCost === null ? "unknown" : formatUsd(entry.reworkCost)
-          }.</p>`;
+        : `<h4>Failing test lines</h4>
+      <pre class="output">${esc(shown.join("\n"))}</pre>${
+        rest.length > 0
+          ? `<details><summary>show all ${lines.length} lines</summary><pre class="output">${esc(rest.join("\n"))}</pre></details>`
+          : ""
+      }`;
+
     return `<article class="card">
-      <h3>Turn #${row.turn} broke the tests <span class="badge fail">${esc(STATUS_LABEL[status.status])}</span></h3>
-      <p class="muted">${esc(row.model)} · <span class="mono">+${row.linesAdded} −${row.linesRemoved}</span> · ${plural(row.files.length, "file")}</p>
+      <p class="chain">${esc(breakChain(entry, row))}</p>
+      <p class="muted"><span class="mono">+${row.linesAdded} −${row.linesRemoved}</span> · ${plural(row.files.length, "file")}</p>
       ${fileList}
       ${output}
-      ${rework}
     </article>`;
   });
   return cards.join("\n");
@@ -191,128 +283,160 @@ function flaggedTurns(rows: LedgerRow[], breaks: BreakInfo[]): string {
 const STYLE = `
 :root {
   color-scheme: light;
-  --bg: #faf9f7;
+  --bg: #f3f4f5;
   --surface: #ffffff;
-  --line: #e7e5e4;
+  --line: #d9dde1;
+  --muted: #4b5563;
   --text: #18181b;
-  --muted: #57534e;
-  --accent: #3f6f5f;
-  --pass-bg: #eef6f0;
-  --pass-line: #b9d8c4;
-  --pass-text: #1f5d3a;
-  --fail-bg: #fbeeea;
-  --fail-line: #e4b8ac;
-  --fail-text: #8a3b2e;
-  --warn-bg: #f7f1e3;
-  --warn-line: #ddc9a3;
-  --warn-text: #6b4f18;
+  --gold: #8a6a1f;
+  --pass-bg: #e8f2ee;
+  --pass-text: #1f5f4f;
+  --fail-bg: #f8ebe7;
+  --fail-text: #8f3a2a;
+  --dash: #9aa3ad;
 }
 * { box-sizing: border-box; }
+html { background: var(--bg); }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.5;
   padding: 24px 16px 48px;
 }
-.page { max-width: 980px; margin: 0 auto; display: grid; gap: 32px; }
-h1 { font-size: 1.6rem; margin: 0 0 4px; font-weight: 600; }
-h2 { font-size: 1.1rem; margin: 0 0 12px; font-weight: 600; }
-h3 { font-size: 1rem; margin: 0 0 6px; font-weight: 600; }
+.page {
+  max-width: 980px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+}
+.page > * { min-width: 0; }
+h1 { font-size: 28px; font-weight: 600; margin: 0 0 2px; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 12px; }
+h4 { font-size: 13px; font-weight: 600; margin: 10px 0 4px; color: var(--muted); }
 p { margin: 0 0 8px; }
 .sub, .muted { color: var(--muted); }
-.mono, .num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
-.answer {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--accent);
-  border-radius: 6px;
-  padding: 16px 20px;
-  font-size: 1.05rem;
+.mono, .num { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
-.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.stamp {
+  background: var(--surface);
+  border: 2px solid var(--gold);
+  border-radius: 2px;
+  padding: 18px 20px;
+  display: grid;
+  gap: 16px;
+}
+.stamp-text { font-size: 18px; line-height: 1.45; margin: 0; }
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.figure { display: grid; gap: 2px; min-width: 0; }
+.fig-num {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 600;
+}
+.fig-label { font-size: 13px; color: var(--muted); }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; }
 table { border-collapse: collapse; width: 100%; min-width: 640px; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-thead th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+thead th { font-size: 13px; color: var(--muted); font-weight: 600; }
 tbody th { font-weight: 500; }
 td.num, th.num { text-align: right; }
-tr.total th, tr.total td { font-weight: 600; border-top: 2px solid var(--line); }
+tr.total th, tr.total td { font-weight: 600; border-top: 1px solid var(--line); }
 tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
-.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.turn {
-  display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) auto auto;
-  gap: 12px;
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 8px 12px;
+.bars { display: grid; gap: 6px; margin-top: 12px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: center; }
+.bar-label { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.bar { width: 300px; max-width: 100%; height: 22px; }
+.bar text, .timeline text {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
-.turn-no { color: var(--muted); }
-.turn-model { overflow-wrap: anywhere; }
-.turn-size { color: var(--muted); font-size: 0.9rem; }
-.files { color: var(--muted); }
-.badge {
+.bar-value { font-size: 12px; fill: var(--text); }
+.bar-unknown { font-size: 12px; fill: var(--muted); }
+.timeline-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 8px; }
+.timeline { display: block; }
+.tl-label { font-size: 8px; fill: var(--muted); text-anchor: middle; }
+.tl-turn { font-size: 9px; fill: var(--text); text-anchor: middle; }
+.tl-model { font-size: 7px; fill: var(--muted); text-anchor: middle; }
+.tag {
   display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-size: 12px;
+  padding: 0 6px;
+  border-radius: 2px;
   white-space: nowrap;
 }
-.badge.pass { background: var(--pass-bg); border-color: var(--pass-line); color: var(--pass-text); }
-.badge.fail { background: var(--fail-bg); border-color: var(--fail-line); color: var(--fail-text); }
-.badge.pending { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
-.badge.muted { background: transparent; color: var(--muted); }
+.tag.backfilled { color: var(--muted); border: 1px dashed var(--dash); }
+.backfill-note { color: var(--muted); font-size: 13px; margin-top: 10px; }
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 2px;
   padding: 14px 16px;
   margin-bottom: 12px;
 }
-.card h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-ul.files { list-style: none; margin: 0 0 8px; padding: 0; font-size: 0.9rem; }
+.chain { font-weight: 500; }
+ul.files { list-style: none; margin: 0 0 8px; padding: 0; font-size: 14px; }
 ul.files li { padding: 2px 0; overflow-wrap: anywhere; }
 pre.output {
-  background: #f5f4f1;
+  background: #f3f4f5;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 2px;
   padding: 10px 12px;
   overflow-x: auto;
-  font-size: 0.85rem;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
   line-height: 1.4;
-  margin: 8px 0;
+  margin: 4px 0 8px;
 }
-.empty { color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 6px; padding: 16px; }
-footer { border-top: 1px solid var(--line); padding-top: 16px; color: var(--muted); font-size: 0.85rem; display: grid; gap: 6px; }
-a { color: var(--accent); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details summary { color: var(--gold); cursor: pointer; font-size: 13px; }
+.empty { color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 2px; padding: 16px; }
+footer { border-top: 1px solid var(--line); padding-top: 16px; color: var(--muted); font-size: 13px; display: grid; gap: 6px; }
+a { color: var(--gold); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @media (max-width: 767px) {
   body { padding: 16px 12px 40px; }
-  .turn { grid-template-columns: 3rem minmax(0, 1fr) auto; }
-  .turn-size { grid-column: 2 / -1; font-size: 0.85rem; }
   .page { gap: 24px; }
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bar-row { grid-template-columns: minmax(0, 1fr); }
+  .bar { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 `;
 
-export function buildReport(rows: LedgerRow[], prices: PricesFile | null, generatedAt: Date): string {
+export function buildReport(
+  rows: LedgerRow[],
+  prices: PricesFile | null,
+  generatedAt: Date,
+  repoName = "repository",
+): string {
   const ordered = [...rows].sort((a, b) => a.turn - b.turn);
   const summary = summarize(ordered, prices);
   const analysis = analyze(ordered, prices);
-  const answer = answerSentence(summary);
+  const date = generatedAt.toISOString().slice(0, 10);
 
   const priceNote =
     prices === null
       ? "No price file found, so every cost is unknown."
       : `Prices: ${esc(prices.source)}, read ${esc(prices.readDate)} from ${esc(prices.url)}.`;
+  const backfilled =
+    summary.backfilledTurns.length === 0
+      ? "No backfilled rows."
+      : `Backfilled rows: ${summary.backfilledTurns.map((turn) => `#${turn}`).join(", ")} (test results added later with assay test-turn).`;
 
   return `<!doctype html>
 <html lang="en">
@@ -326,22 +450,21 @@ export function buildReport(rows: LedgerRow[], prices: PricesFile | null, genera
 <div class="page">
   <header>
     <h1>Assay report</h1>
-    <p class="sub">Did the cheaper model's work hold up? Generated ${esc(generatedAt.toISOString())} from ${plural(ordered.length, "recorded turn")}.</p>
+    <p class="sub">${esc(repoName)} · ${esc(date)} · ${plural(ordered.length, "turn")}</p>
   </header>
 
-  <section aria-labelledby="answer">
-    <h2 id="answer">The answer</h2>
-    <p class="answer">${esc(answer)}</p>
-  </section>
+  ${verdictStamp(summary)}
 
   <section aria-labelledby="models">
     <h2 id="models">By model</h2>
     ${modelTable(summary)}
+    ${costBars(summary)}
   </section>
 
   <section aria-labelledby="timeline">
     <h2 id="timeline">Timeline</h2>
     ${timeline(ordered)}
+    ${backfilledNote(ordered)}
   </section>
 
   <section aria-labelledby="flagged">
@@ -350,8 +473,9 @@ export function buildReport(rows: LedgerRow[], prices: PricesFile | null, genera
   </section>
 
   <footer>
-    <p>Data: <span class="mono">.assay/ledger.jsonl</span>, written by the Stop hook after each Claude Code turn. Model names come from the transcript's <span class="mono">message.model</span> field. Tests were run by assay with the repo's configured test command.</p>
-    <p>${priceNote} All costs are list-price estimates, not invoices. Unknown models or missing prices are reported as unknown, never zero.</p>
+    <p>Data: <span class="mono">.assay/ledger.jsonl</span>, written by the Stop hook after each Claude Code turn. Model names come from the transcript's <span class="mono">message.model</span> field.</p>
+    <p>All costs are list-price estimates. ${priceNote}</p>
+    <p>${esc(backfilled)}</p>
   </footer>
 </div>
 </body>
@@ -363,7 +487,7 @@ export function writeReport(root: string, open: boolean): { path: string; html: 
   const ledgerPath = join(root, ".assay", "ledger.jsonl");
   const rows = readRows(ledgerPath);
   const prices = loadPrices(root);
-  const html = buildReport(rows, prices, new Date());
+  const html = buildReport(rows, prices, new Date(), basename(root));
   const path = join(root, ".assay", "report.html");
   mkdirSync(join(root, ".assay"), { recursive: true });
   writeFileSync(path, html);
@@ -373,11 +497,11 @@ export function writeReport(root: string, open: boolean): { path: string; html: 
       const args = process.platform === "win32" ? ["/c", "start", "", path] : [path];
       const child = spawn(command, args, { detached: true, stdio: "ignore" });
       child.on("error", () => {
-        // No browser available; the path was printed by the caller.
+        // No browser available; the caller prints the path.
       });
       child.unref();
     } catch {
-      // No browser available; the path was printed by the caller.
+      // No browser available; the caller prints the path.
     }
   }
   return { path, html };

@@ -33,48 +33,124 @@ function ledgerWithBreak() {
   ];
 }
 
-test("the report answers the question with real numbers", () => {
-  const html = buildReport(ledgerWithBreak(), prices, now);
+test("the verdict stamp answers the question with real numbers", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
   assert.match(html, /3 changes recorded across 3 turns/);
   assert.match(html, /2 of 3 passed the project's tests/);
   assert.match(html, /1 change broke the tests/);
   assert.match(html, /Cost per passing change: \$1\.50/);
+  assert.match(html, /class="figures"/);
+  assert.match(html, /pass rate after change/);
 });
 
-test("the report contains the per-model table and timeline labels", () => {
-  const html = buildReport(ledgerWithBreak(), prices, now);
+test("the header has the title and one muted line only", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
+  const header = /<header>\s*<h1>Assay report<\/h1>\s*<p class="sub">assay · 2026-12-15 · 3 turns<\/p>\s*<\/header>/;
+  assert.match(html, header);
+  assert.doesNotMatch(html, /<body>\s*<(?!div class="page")/);
+});
+
+test("the page is a grid with min-width zero on children and only tables scroll", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
+  assert.match(html, /\.page \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(html, /\.page > \* \{ min-width: 0; \}/);
+  assert.match(html, /\.table-wrap \{ overflow-x: auto;/);
+});
+
+test("the model table and cost bars are present, with unknown shown as a word", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
   assert.match(html, /Cost per passing change/);
   assert.match(html, /glm-5p3-flash/);
-  assert.match(html, /class="badge pass">Pass/);
-  assert.match(html, /class="badge fail">Fail/);
-  assert.match(html, /Turn #2 broke the tests/);
+  assert.match(html, /class="bar-row"/);
+  assert.match(html, />\$1\.50</);
+
+  const unknown = buildReport(
+    [makeRow(1, { ...changed(), model: "mystery-1", tokens: millionInput, tests: testResult("pass") })],
+    prices,
+    now,
+  );
+  assert.match(unknown, /class="bar-unknown">unknown</);
+  assert.doesNotMatch(unknown, /width="0" height="8"/);
 });
 
-test("flagged turns show the diff stat, failing lines and rework cost", () => {
-  const html = buildReport(ledgerWithBreak(), prices, now);
+test("the timeline is an SVG strip with labels, turn numbers and titles", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
+  assert.match(html, /<svg class="timeline"/);
+  assert.match(html, /<title>Turn 1 · glm-5p3-flash · Pass/);
+  assert.match(html, /class="tl-label">pass</);
+  assert.match(html, /class="tl-label">fail</);
+  assert.match(html, /class="tl-turn">#2</);
+  assert.match(html, /class="tl-model">glm-5p3</);
+});
+
+test("no-change turns are labelled, not drawn as data", () => {
+  const rows = [makeRow(1, { tokens: millionInput, tests: testResult("not run (no change)") })];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, /class="tl-label">no change</);
+});
+
+test("a break card shows the chain, diff stat, failing lines and cost", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
+  assert.match(
+    html,
+    /Turn 2 \(glm-5p3-flash\) broke 1 test -&gt; rework turns 3 -&gt; green at turn 3\. Rework cost \$1\.00 \(list-price estimate\)\./,
+  );
   assert.match(html, /src\/date\.ts/);
   assert.match(html, /not ok 10 - parses end of month/);
-  assert.match(html, /Rework in #3/);
-  assert.match(html, /Rework cost: \$1\.00/);
 });
 
-test("the footer names the data sources, price date and the estimate label", () => {
-  const html = buildReport(ledgerWithBreak(), prices, now);
+test("long failing output is cut at 12 lines with show all", () => {
+  const tail = Array.from({ length: 20 }, (_, index) => `not ok ${index + 1} - case ${index + 1}`).join("\n");
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass") }),
+    makeRow(2, {
+      ...changed(),
+      tests: { status: "fail", passed: 0, failed: 20, durationMs: 10, outputTail: tail },
+    }),
+    makeRow(3, { ...changed(), tests: testResult("pass") }),
+  ];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, /<details><summary>show all 20 lines<\/summary>/);
+  const shown = html.match(/<pre class="output">([\s\S]*?)<\/pre>/)?.[1] ?? "";
+  assert.equal(shown.split("\n").length, 12);
+});
+
+test("backfilled turns get a dashed tag and a footer line", () => {
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass"), backfilled: true }),
+    makeRow(2, { ...changed(), tests: testResult("pass") }),
+  ];
+  const html = buildReport(rows, prices, now, "assay");
+  assert.match(html, /class="tag backfilled">backfilled</);
+  assert.match(html, /Backfilled rows: #1/);
+  assert.match(html, /stroke-dasharray="3 2"/);
+});
+
+test("pending tests are labelled tests running", () => {
+  const rows = [makeRow(1, { ...changed(), tests: testResult("pending") })];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, /Tests running/);
+  assert.match(html, /class="tl-label">running</);
+});
+
+test("the footer names the sources, the estimate label and the price date", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
   assert.match(html, /\.assay\/ledger\.jsonl/);
   assert.match(html, /message\.model/);
+  assert.match(html, /All costs are list-price estimates/);
   assert.match(html, /2026-12-15/);
-  assert.match(html, /list-price estimates/);
 });
 
-test("the report is self-contained: no external scripts, styles or images", () => {
-  const html = buildReport(ledgerWithBreak(), prices, now);
+test("the report is self-contained: no external scripts, styles, images or fonts", () => {
+  const html = buildReport(ledgerWithBreak(), prices, now, "assay");
   assert.doesNotMatch(html, /<script/i);
   assert.doesNotMatch(html, /<link/i);
   assert.doesNotMatch(html, /src="http/i);
   assert.doesNotMatch(html, /@import/i);
+  assert.doesNotMatch(html, /gradient/i);
 });
 
-test("an empty ledger shows a real empty state", () => {
+test("an empty ledger shows the empty state", () => {
   const html = buildReport([], prices, now);
   assert.match(html, /No turns recorded yet\. Run assay init, then code as usual\./);
   assert.match(html, /No turn broke the tests\. Nothing to flag\./);
