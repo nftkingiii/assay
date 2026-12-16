@@ -210,7 +210,9 @@ export async function requestGeneratedInputs(
         },
         { role: "user", content: prompt },
       ],
-      max_tokens: options.maxTokens ?? 1200,
+      // Reasoning models routed by `auto` can spend tokens thinking before
+      // the JSON array, so leave room for both.
+      max_tokens: options.maxTokens ?? 4000,
       temperature: 0.7,
     }),
   };
@@ -224,19 +226,29 @@ export async function requestGeneratedInputs(
   }
   const data = (await response.json()) as ChatResponse;
   const content = data.choices?.[0]?.message?.content;
-  if (typeof content !== "string" || content.trim() === "") {
-    throw new Error("Fireworks API returned no input list");
-  }
-  const parsed = parseGeneratedInputs(content);
   const inputTokens = typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : 0;
   const outputTokens =
     typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : 0;
   const cachedRaw = data.usage?.prompt_tokens_details?.cached_tokens;
   const cachedInput = typeof cachedRaw === "number" && cachedRaw > 0 ? cachedRaw : 0;
+  const model = typeof data.model === "string" && data.model !== "" ? data.model : options.model;
+  // A reasoning model can hit max_tokens before writing any answer; count
+  // that reply as one invalid item and let the next round try again.
+  if (typeof content !== "string" || content.trim() === "") {
+    return {
+      inputs: [],
+      invalid: 1,
+      model,
+      tokens: { input: inputTokens, output: outputTokens },
+      cachedInput,
+      raw: "",
+    };
+  }
+  const parsed = parseGeneratedInputs(content);
   return {
     inputs: parsed.inputs,
     invalid: parsed.invalid,
-    model: typeof data.model === "string" && data.model !== "" ? data.model : options.model,
+    model,
     tokens: { input: inputTokens, output: outputTokens },
     cachedInput,
     raw: content,

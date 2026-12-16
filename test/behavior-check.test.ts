@@ -169,6 +169,25 @@ test("invalid JSON from the model is dropped, counted and does not crash", async
   }
 });
 
+test("an empty reply from a reasoning model is counted as invalid and the loop continues", async () => {
+  const setup = setupTurn("same-before.ts", "same-after.ts");
+  try {
+    const mock = mockFetch((call) => ({ content: call === 0 ? "" : JSON.stringify([[1, 5]]) }));
+    const result = await runBehaviorCheck(setup.root, {
+      turn: 2,
+      apiKey: "fw_test_key",
+      budgetSec: 0.12,
+      maxUsd: 1,
+      fetchImpl: mock.fetchImpl,
+    });
+    assert.equal(result.behavior.status, "same-so-far");
+    assert.ok(result.invalidInputs >= 1);
+    assert.equal(result.behavior.inputsTried, 1);
+  } finally {
+    setup.cleanup();
+  }
+});
+
 test("an API error exits cleanly and records status error", async () => {
   const setup = setupTurn("same-before.ts", "same-after.ts");
   try {
