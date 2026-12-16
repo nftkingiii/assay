@@ -142,6 +142,22 @@ function errorClass(error) {
   return typeof error;
 }
 
+function revive(value) {
+  if (Array.isArray(value)) return value.map(revive);
+  if (value === null || typeof value !== "object") return value;
+  if (typeof value.$date === "string") return new Date(value.$date);
+  if (typeof value.$bigint === "string" || typeof value.$bigint === "number") return BigInt(value.$bigint);
+  if (value.$undefined === true) return undefined;
+  if (value.$nan === true) return NaN;
+  if (value.$inf === 1) return Infinity;
+  if (value.$inf === -1) return -Infinity;
+  if (Array.isArray(value.$map)) return new Map(value.$map.map(([k, v]) => [revive(k), revive(v)]));
+  if (Array.isArray(value.$set)) return new Set(value.$set.map(revive));
+  const out = {};
+  for (const key of Object.keys(value)) out[key] = revive(value[key]);
+  return out;
+}
+
 const TIMEOUT = Symbol("timeout");
 
 async function outcome(fn, args) {
@@ -182,7 +198,7 @@ export function buildRegressionTests(
     return [
       `test(${JSON.stringify(title)}, async () => {`,
       `  const fn = (target${targetIndex} as Record<string, unknown>)[${JSON.stringify(difference.name)}] as (...args: unknown[]) => unknown;`,
-      `  assert.equal(await outcome(fn, ${JSON.stringify(difference.args)}), ${JSON.stringify(difference.before)});`,
+      `  assert.equal(await outcome(fn, revive(${JSON.stringify(difference.args)})), ${JSON.stringify(difference.before)});`,
       `});`,
     ].join("\n");
   });
@@ -585,6 +601,19 @@ export function formatBehaviorCheck(result: BehaviorCheckResult): string {
     }
   } else if (b.status === "same-so-far") {
     lines.push(`No difference found in ${b.inputsTried} inputs.`);
+  }
+  if (b.differences.length > 0) {
+    lines.push("Differences:");
+    for (const difference of b.differences) {
+      lines.push(
+        `  ${difference.file} ${difference.name}(${JSON.stringify(difference.args)}): before ${String(difference.before)} -> after ${String(difference.after)}`,
+      );
+    }
+    if (totalDifferences > b.differences.length) {
+      lines.push(
+        `  (${totalDifferences - b.differences.length} more differences not shown; ledger caps at ${MAX_LEDGER_DIFFERENCES})`,
+      );
+    }
   }
   lines.push(`Model: ${b.model}${result.servedModels.length > 1 ? ` (also served: ${result.servedModels.slice(1).join(", ")})` : ""}`);
   lines.push(`Rounds: ${b.rounds}`);

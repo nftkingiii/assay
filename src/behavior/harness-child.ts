@@ -7,6 +7,7 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { canonicalError, canonicalize } from "./canonical.js";
+import { reviveTagged } from "./tags.js";
 
 interface LoadMessage {
   type: "load";
@@ -67,7 +68,8 @@ async function main(): Promise<void> {
           return;
         }
         try {
-          const value = await fn(...message.args);
+          const args = message.args.map((arg) => reviveTagged(arg));
+          const value = await fn(...args);
           send({ type: "result", id: message.id, status: "value", canonical: canonicalize(value) });
         } catch (error) {
           send({ type: "result", id: message.id, status: "threw", canonical: canonicalError(error) });

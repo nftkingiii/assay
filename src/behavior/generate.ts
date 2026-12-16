@@ -3,6 +3,7 @@
  * function, and parse its reply strictly.
  */
 import { FIREWORKS_CHAT_URL } from "../explain.js";
+import { TAG_HELP } from "./tags.js";
 
 const MAX_SOURCE_CHARS = 6000;
 const MAX_DIFF_CHARS = 4000;
@@ -98,7 +99,10 @@ export function buildGeneratePrompt(options: GeneratePromptOptions): string {
   return [
     `You are testing whether a code change kept a function's behavior the same.`,
     `Function: ${options.name} in ${options.file}`,
-    `Parameters: (${params})`,
+    `TypeScript parameters: (${params})`,
+    "JSON cannot represent every TypeScript value. Match the parameter types above; when an argument needs one of these, write it as a tagged JSON value (the harness revives tags before calling, including inside arrays and objects):",
+    `Tags: ${TAG_HELP}.`,
+    'For example, a Date parameter needs {"$date":"2025-01-31T00:00:00.000Z"}, never a bare string.',
     "",
     "BEFORE source:",
     "```ts",

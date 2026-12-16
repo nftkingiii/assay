@@ -355,6 +355,53 @@ test("a difference is recorded in the ledger and in a regression test file that 
   }
 });
 
+test("a tagged Date input finds the difference and the regression test revives the tag", async () => {
+  const setup = setupTurn("date-before.ts", "date-after.ts");
+  try {
+    let sent = false;
+    const mock = mockFetch((_call, body) => {
+      if (sent) return { content: "[]" };
+      sent = true;
+      const messages = body["messages"] as Array<{ content: string }>;
+      const prompt = messages[1]?.content ?? "";
+      assert.match(prompt, /date: Date, months: number/);
+      assert.match(prompt, /\$date/);
+      return { content: JSON.stringify([[{ $date: "2025-01-31T00:00:00.000Z" }, 1]]) };
+    });
+    const result = await runBehaviorCheck(setup.root, {
+      turn: 2,
+      apiKey: "fw_test_key",
+      budgetSec: 0.12,
+      maxUsd: 1,
+      fetchImpl: mock.fetchImpl,
+    });
+    assert.equal(result.behavior.status, "differs");
+    assert.equal(result.behavior.differences.length, 1);
+    assert.equal(result.behavior.differences[0]?.before, 'Date("2025-02-28T00:00:00.000Z")');
+    assert.equal(result.behavior.differences[0]?.after, 'Date("2025-03-03T00:00:00.000Z")');
+
+    const testPath = join(setup.root, ".assay", "checks", "turn-2.test.ts");
+    const source = readFileSync(testPath, "utf8");
+    assert.match(source, /revive\(\[\{"\$date":"2025-01-31T00:00:00\.000Z"\},1\]\)/);
+    const childEnv = { ...process.env };
+    delete childEnv["NODE_TEST_CONTEXT"];
+    let failed = false;
+    try {
+      execFileSync(process.execPath, ["--import", TSX_LOADER, "--test", testPath], {
+        cwd: setup.root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        env: childEnv,
+      });
+    } catch {
+      failed = true;
+    }
+    assert.equal(failed, true, "generated regression test should fail on the changed code");
+  } finally {
+    setup.cleanup();
+  }
+});
+
 test("a turn whose only changed export was removed is skipped without calling the model", async () => {
   const setup = setupTurn("removed-before.ts", "removed-after.ts");
   try {
