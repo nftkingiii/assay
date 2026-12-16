@@ -221,12 +221,12 @@ Prices read 2026-12-15 from https://fireworks.ai/pricing. All costs are list-pri
 Model                               Turns  Changes  Pass rate  Breaks  Rework cost  Cost per passing change
 ----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
 deepseek-v4p1-flash-1017-ultrafast     12       12       100%       0          n/a                    $0.17
-deepseek-v4p1-flash-1214-ultrafast      2        2       100%       0          n/a                  unknown
+deepseek-v4p1-flash-1214-ultrafast      5        4       100%       0          n/a                  unknown
 glm-5p3-flash                           1        1       100%       0          n/a                    $0.29
 ----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
-Total                                  15       15       100%       0          n/a                  unknown
+Total                                  18       17       100%       0          n/a                  unknown
 
-Priced turns only: $2.35 for 13 of 15 turns, covering 13 of 15 changes (list-price estimate)
+Priced turns only: $2.35 for 13 of 18 turns, covering 13 of 17 changes (list-price estimate)
 
 Backfilled turns: #1, #2 (test results were added later with assay test-turn).
 ```
@@ -257,16 +257,17 @@ Prices read 2026-12-15 from https://fireworks.ai/pricing. All costs are list-pri
 
 Model                               Turns  Changes  Pass rate  Breaks  Rework cost  Cost per passing change
 ----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
-deepseek-v4p1-flash-1214-ultrafast      4        4       100%       0          n/a                  unknown
+deepseek-v4p1-flash-1214-ultrafast      6        5       100%       0          n/a                  unknown
 deepseek-v4p1-flash-1017-ultrafast      2        2       100%       0          n/a                    $0.13
+glm-5p3                                 2        2       100%       0          n/a                    $1.53
 glm-5p3-flash                           1        1       100%       0          n/a                    $0.06
 ----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
-Total                                   7        7       100%       0          n/a                  unknown
+Total                                  11       10       100%       0          n/a                  unknown
 
-Priced turns only: $0.31 for 3 of 7 turns, covering 3 of 7 changes (list-price estimate)
+Priced turns only: $3.37 for 5 of 11 turns, covering 5 of 10 changes (list-price estimate)
 ```
 
-In the parallax run, deepseek-v4p1-flash-1214-ultrafast has an unknown price, deepseek-v4p1-flash-1017-ultrafast came to $0.13 and glm-5p3-flash to $0.06 per passing change, and the priced turns only cover $0.31 for 3 of 7 turns.
+In the parallax run, deepseek-v4p1-flash-1214-ultrafast has an unknown price, deepseek-v4p1-flash-1017-ultrafast came to $0.13, glm-5p3 to $1.53 and glm-5p3-flash to $0.06 per passing change, and the priced turns only cover $3.37 for 5 of 11 turns, covering 5 of 10 changes.
 
 Goldrush run (exported: [docs/evidence/goldrush.jsonl](docs/evidence/goldrush.jsonl)):
 
@@ -312,6 +313,7 @@ written for the demo, not organically.
 ## Limitations
 
 - Costs are estimates from list prices; they do not match an invoice.
+- Assay is only as strict as your tests: a change that breaks untested behaviour counts as passing.
 - A turn is the transcript entries since the last recorded turn in that
   session. The first recorded turn of a session covers everything before it,
   so its token count can be large.
