@@ -38,8 +38,9 @@ budget.
 
 Result of the comparison: only run 2 served the expected model on every
 round. Every `auto` run and two of three `firerouter` runs were mixed with
-`glm-5p3` by the router, so no clean Ultra-fast vs standard pair was obtained
-under the rule and no speed conclusion is claimed from these runs.
+`glm-5p3` by the router, so no clean pair under the run rule was obtained and
+no speed conclusion is claimed from these runs. These six runs are kept as
+"no clean pair under the run rule".
 
 `deepseek-v4p1-flash-1214` (standard) has no price in `prices.default.json`,
 so its ledger cost is `"unknown"`. The `--max-usd 0.50` cap for those runs used
@@ -73,17 +74,21 @@ completed; none stopped with status `error`.
 | gasward | 6 | differs | 4 | 20 | 9 | buildCalldata 20/9 | glm-5p3, deepseek-v4p1-flash-1214-ultrafast | 5048 / 6826 | $0.0362 | budget |
 | gasward | 7 | same-so-far (no difference found in 80 inputs) | 5 | 80 | 0 | createRpc 80/0 | deepseek-v4p1-flash-1214-ultrafast | 10706 / 13643 | $0.0754 | cost |
 | parallax | 8 | same-so-far (no difference found in 39 inputs) | 3 | 39 | 0 | points 39/0 | deepseek-v4p1-flash-1214-ultrafast | 9161 / 10548 | $0.0577 | budget |
-| parallax | 9 | same-so-far (no difference found in 0 inputs) | 1 | 0 | 0 | markdown, scoreRound, samplesOf: 0 inputs tried | glm-5p3 | 2649 / 2596 | $0.0151 | budget |
-| parallax | 10 | same-so-far (no difference found in 0 inputs) | 3 | 0 | 0 | plan: 0 inputs tried | deepseek-v4p1-flash-1214-ultrafast | 8598 / 12000 | $0.0615 | budget |
+| parallax | 9 | error (no valid inputs generated) | 1 | 0 | 0 | markdown, scoreRound, samplesOf: 0 inputs tried | glm-5p3 | 2649 / 2596 | $0.0151 | budget |
+| parallax | 10 | error (no valid inputs generated) | 3 | 0 | 0 | plan: 0 inputs tried | deepseek-v4p1-flash-1214-ultrafast | 8598 / 12000 | $0.0615 | budget |
 | goldrush-gh | 3 | same-so-far (no difference found in 40 inputs) | 3 | 40 | 0 | loadStore 40/0 | deepseek-v4p1-flash-1214-ultrafast, glm-5p3 | 8704 / 5421 | $0.0339 | budget |
+
+Superseded rows: the first-run results for assay turns 2, 6, 8 and 14 are
+superseded: temp-path noise, fixed in ba3e82d. Re-run results are in the next
+section.
 
 Notes on individual rows:
 - Invalid model replies dropped (not JSON / empty): assay 2: 2, 3: 1, 6: 1,
   8: 1, 14: 6, 15: 1; gasward 2: 1, 6: 22, 7: 1; parallax 8: 1, 9: 1, 10: 3;
   goldrush-gh 3: 1.
 - parallax turn 9 and turn 10 tried 0 inputs because every model reply in those
-  runs was empty or invalid JSON; "no difference found in 0 inputs" means no
-  input was run, not that behavior matched.
+  runs was empty or invalid JSON. Their status is `error` with reason
+  `no valid inputs generated` (ledger rows corrected), not `same-so-far`.
 - assay turn 2, 6, 8 and 14 differ partly because `init` is side-effecting and
   its output contains the temp-tree path (`/tmp/assay-before-...` vs
   `/tmp/assay-after-...`) and the harness child's argv path, as well as real
@@ -110,3 +115,23 @@ Real runs total (list-price estimate): $0.6218 across 14 turns.
 - Real runs total: $0.6218.
 - Step 4 total: $1.4938. Cumulative add-on spending including earlier probe
   and seeded runs: about $2.34 of the $5 week limit.
+
+## Re-runs after fixes (commit ba3e82d)
+
+Fixes in `ba3e82d`: canonical output replaces each side's temp root and the
+harness argv path with `<root>` before comparing; the child `HOME` and `TMPDIR`
+are a fresh temp dir; a run that tried 0 inputs is status `error` with reason
+`no valid inputs generated`; per-round generation wall time and
+`response.model` are recorded (`roundTimings`).
+
+Speed rule (written before the new runs): "Compare per-round generation time
+of rounds served by deepseek-v4p1-flash-1214-ultrafast vs rounds served by
+deepseek-v4p1-flash-1214, all rounds from the new runs, median and range;
+rounds served by any other model are excluded and counted."
+
+New speed runs: assay turn 3, one auto and one firerouter run,
+`--budget 90 --max-usd 0.50`, twice (4 runs). Results are appended below after
+the runs.
+
+Real re-runs: assay turns 2, 6, 8 and 14 with the same
+`--budget 20 --max-usd 0.07`. Results are appended below after the runs.
