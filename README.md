@@ -222,16 +222,18 @@ Dogfood ledger (exported: [docs/evidence/assay.jsonl](docs/evidence/assay.jsonl)
 Assay summary (list-price estimate)
 Prices read 2026-12-15 from https://fireworks.ai/pricing. All costs are list-price estimates.
 
-Model                               Turns  Changes  Pass rate  Breaks  Rework cost  Cost per passing change
-----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
-deepseek-v4p1-flash-1017-ultrafast     12       12       100%       0          n/a                    $0.17
-deepseek-v4p1-flash-1214-ultrafast      9        7       100%       0          n/a                    $1.09
-glm-5p3-flash                           1        1       100%       0          n/a                    $0.29
-----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
-Total                                  22       20       100%       0          n/a                    $0.50
+Model                               Turns  Changes  Pass rate   Breaks  Rework cost  Cost per passing change
+----------------------------------  -----  -------  ---------  -------  -----------  -----------------------
+deepseek-v4p1-flash-1017-ultrafast     12       12       100%        0          n/a                    $0.17
+deepseek-v4p1-flash-1214-ultrafast     11        9        89%  1 BROKE        $0.00                    $1.10
+glm-5p3-flash                           1        1       100%        0          n/a                    $0.29
+----------------------------------  -----  -------  ---------  -------  -----------  -----------------------
+Total                                  24       22        95%  1 BROKE        $0.00                    $0.53
 
 Backfilled turns: #1, #2 (test results were added later with assay test-turn).
 ```
+
+In the dogfood ledger, total cost is $11.15 across 24 turns and cost per passing change is $0.53 (both list-price estimates).
 
 Gasward run (exported: [docs/evidence/gasward.jsonl](docs/evidence/gasward.jsonl)):
 
@@ -267,7 +269,7 @@ glm-5p3-flash                           1        1       100%       0          n
 Total                                  11       10       100%       0          n/a                    $0.38
 ```
 
-In the parallax run, cost per passing change was $0.08 for deepseek-v4p1-flash-1214-ultrafast at the Ultra-fast rate, $0.13 for deepseek-v4p1-flash-1017-ultrafast, $1.53 for glm-5p3 and $0.06 for glm-5p3-flash.
+In the parallax run, total cost is $3.79 across 11 turns; cost per passing change was $0.08 for deepseek-v4p1-flash-1214-ultrafast at the Ultra-fast rate, $0.13 for deepseek-v4p1-flash-1017-ultrafast, $1.53 for glm-5p3 and $0.06 for glm-5p3-flash (all list-price estimates).
 
 Goldrush run (exported: [docs/evidence/goldrush.jsonl](docs/evidence/goldrush.jsonl)):
 
@@ -284,7 +286,7 @@ glm-5p3                                 1        0        n/a       0          n
 Total                                   7        6       100%       0          n/a                    $0.36
 ```
 
-In the goldrush run, cost per passing change for deepseek-v4p1-flash-1214-ultrafast was $0.09 at the Ultra-fast rate; the single glm-5p3 turn changed no files.
+In the goldrush run, total cost is $2.16 across 7 turns; cost per passing change for deepseek-v4p1-flash-1214-ultrafast was $0.09 at the Ultra-fast rate; the single glm-5p3 turn changed no files (all list-price estimates).
 
 The `examples/tiny-api` demo ledgers are separate and seeded; see the next
 section.
