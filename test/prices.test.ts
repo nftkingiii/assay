@@ -79,19 +79,23 @@ test("loadPrices falls back to the price table shipped with the package", () => 
   }
 });
 
-test("deepseek-v4p1-flash-1214-ultrafast is left unpriced until a source lists it", () => {
+test("deepseek-v4p1-flash-1214-ultrafast carries the Ultra-fast price from the Dec 2 2026 post", () => {
   const dir = mkdtempSync(join(tmpdir(), "assay-prices-test-"));
   try {
     const shipped = loadPrices(dir);
     assert.ok(shipped !== null);
-    assert.equal(shipped.models["deepseek-v4p1-flash-1214-ultrafast"], undefined);
+    assert.deepEqual(shipped.models["deepseek-v4p1-flash-1214-ultrafast"], {
+      input: 1.2,
+      cachedInput: 0.024,
+      output: 4.8,
+    });
     assert.equal(
       costOf(
         { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 },
         "deepseek-v4p1-flash-1214-ultrafast",
         shipped,
       ),
-      null,
+      6,
     );
     // The 1017 model keeps its own price.
     assert.deepEqual(shipped.models["deepseek-v4p1-flash-1017-ultrafast"], {
@@ -99,6 +103,15 @@ test("deepseek-v4p1-flash-1214-ultrafast is left unpriced until a source lists i
       cachedInput: 0.006,
       output: 1.2,
     });
+    // An unlisted model stays unknown, never zero.
+    assert.equal(
+      costOf(
+        { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 },
+        "deepseek-v4p1-flash-1214",
+        shipped,
+      ),
+      null,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

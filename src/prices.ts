@@ -61,6 +61,13 @@ export function packageDefaultPricesPath(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..", "prices.default.json");
 }
 
+/** Load the price table shipped with the assay package, ignoring repo copies. */
+export function loadDefaultPrices(): PricesFile | null {
+  const path = packageDefaultPricesPath();
+  if (!existsSync(path)) return null;
+  return parsePrices(readFileSync(path, "utf8"));
+}
+
 /**
  * Load .assay/prices.json from the measured repo first, then a repo-level
  * prices.default.json, then the table shipped with the assay package. Returns

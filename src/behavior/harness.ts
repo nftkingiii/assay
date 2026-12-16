@@ -260,6 +260,143 @@ export interface DifferentialSide {
   exportName: string;
 }
 
+class SideRunner {
+  private side: SideProcess | null = null;
+
+  constructor(
+    private cwd: string,
+    private modulePath: string,
+    private exportName: string,
+    private env: NodeJS.ProcessEnv,
+  ) {}
+
+  async ensure(timeoutMs: number): Promise<{ ok: boolean; error?: string }> {
+    if (this.side !== null) return { ok: true };
+    const side = new SideProcess(this.cwd, this.env);
+    const loaded = await side.load(this.modulePath, this.exportName, timeoutMs);
+    if (!loaded.ok) {
+      side.kill();
+      return loaded;
+    }
+    this.side = side;
+    return { ok: true };
+  }
+
+  async call(id: number, args: unknown[], timeoutMs: number): Promise<CallOutcome> {
+    const ensured = await this.ensure(Math.max(5000, timeoutMs));
+    if (!ensured.ok) {
+      return { status: "error", canonical: "", error: ensured.error ?? "module failed to load" };
+    }
+    const side = this.side;
+    if (side === null) return { status: "error", canonical: "", error: "module failed to load" };
+    const outcome = await side.call(id, args, timeoutMs);
+    if (outcome.status === "timeout" || outcome.status === "error") {
+      side.kill();
+      this.side = null;
+    }
+    return outcome;
+  }
+
+  close(): void {
+    this.side?.kill();
+    this.side = null;
+  }
+}
+
+export interface DifferentialSessionOptions {
+  before: DifferentialSide;
+  after: DifferentialSide;
+  callTimeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * Keeps one child process per side alive across rounds, so a round only pays
+ * for the calls themselves. A timed-out side is killed and restarted for the
+ * next input.
+ */
+export class DifferentialSession {
+  private before: SideRunner;
+  private after: SideRunner;
+  private afterRepeat: SideRunner;
+  private callTimeoutMs: number;
+
+  constructor(options: DifferentialSessionOptions) {
+    this.callTimeoutMs = options.callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
+    const env = strippedEnv(options.env ?? process.env);
+    this.before = new SideRunner(
+      options.before.cwd,
+      options.before.modulePath,
+      options.before.exportName,
+      env,
+    );
+    this.after = new SideRunner(
+      options.after.cwd,
+      options.after.modulePath,
+      options.after.exportName,
+      env,
+    );
+    this.afterRepeat = new SideRunner(
+      options.after.cwd,
+      options.after.modulePath,
+      options.after.exportName,
+      env,
+    );
+  }
+
+  /** Load the module on all three sides; returns the first load error. */
+  async start(): Promise<{ ok: boolean; error?: string }> {
+    const results = await Promise.all([
+      this.before.ensure(10_000),
+      this.after.ensure(10_000),
+      this.afterRepeat.ensure(10_000),
+    ]);
+    const failed = results.find((result) => !result.ok);
+    if (failed !== undefined) {
+      this.close();
+      return failed;
+    }
+    return { ok: true };
+  }
+
+  async run(
+    inputs: unknown[][],
+    batchTimeoutMs: number = DEFAULT_BATCH_TIMEOUT_MS,
+  ): Promise<DifferentialResult[]> {
+    const deadline = Date.now() + batchTimeoutMs;
+    const results: DifferentialResult[] = [];
+    for (let i = 0; i < inputs.length; i++) {
+      const args = inputs[i] ?? [];
+      const callOne = async (runner: SideRunner): Promise<CallOutcome> => {
+        const left = deadline - Date.now();
+        if (left <= 0) return { status: "timeout", canonical: TIMEOUT_CANONICAL };
+        return runner.call(i, args, Math.min(this.callTimeoutMs, left));
+      };
+      const b = await callOne(this.before);
+      const a = await callOne(this.after);
+      const a2 = await callOne(this.afterRepeat);
+      let classification: InputClassification;
+      if (b.status === "error" || a.status === "error" || a2.status === "error") {
+        classification = "error";
+      } else if (!sameOutcome(a, a2)) {
+        classification = "nondeterministic";
+      } else if (sameOutcome(b, a)) {
+        classification = "same";
+      } else {
+        classification = "differs";
+      }
+      results.push({ args, before: b, after: a, afterRepeat: a2, classification });
+    }
+    return results;
+  }
+
+  close(): void {
+    this.before.close();
+    this.after.close();
+    this.afterRepeat.close();
+  }
+}
+
 export interface DifferentialOptions {
   before: DifferentialSide;
   after: DifferentialSide;

@@ -7,6 +7,7 @@ import { runRecord } from "./record.js";
 import { writeReport } from "./report.js";
 import { runSummary, runSummaryJson } from "./summary.js";
 import { runTestsForTurn } from "./worker.js";
+import { formatBehaviorCheck, runBehaviorCheck } from "./behavior/check.js";
 import { gitRoot } from "./git.js";
 
 const USAGE = `assay — did the cheaper model's work hold up?
@@ -20,6 +21,9 @@ Usage:
   assay export --out <file>       Write a scrubbed copy of the ledger (no paths, session ids or keys)
   assay report [--open]           Write a self-contained HTML report to .assay/report.html
   assay explain <turn>            Ask Nexus Auto why a turn broke the tests (needs FIREWORKS_API_KEY)
+  assay check <turn> [--budget 90] [--model <id>] [--max-usd 1.00] [--json]
+                                  Compare old and new versions of changed functions on
+                                  generated inputs (needs FIREWORKS_API_KEY)
   assay test-turn <n> [--checkpoint]
                                   Run the test command for turn n (internal; --checkpoint
                                   tests that turn's saved tree instead of the working tree)
@@ -98,6 +102,70 @@ async function main(): Promise<void> {
         console.log(answer.text);
         console.log("");
         console.log(`Answered by ${answer.model}`);
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      }
+      return;
+    }
+    case "check": {
+      const turn = Number.parseInt(rest[0] ?? "", 10);
+      const flagValue = (name: string): string | null => {
+        const index = rest.indexOf(name);
+        return index === -1 ? null : (rest[index + 1] ?? null);
+      };
+      const budgetRaw = flagValue("--budget");
+      const maxUsdRaw = flagValue("--max-usd");
+      const budgetSec = budgetRaw === null ? 90 : Number.parseFloat(budgetRaw);
+      const maxUsd = maxUsdRaw === null ? 1 : Number.parseFloat(maxUsdRaw);
+      const model = flagValue("--model") ?? "auto";
+      if (
+        !Number.isFinite(turn) ||
+        !Number.isFinite(budgetSec) ||
+        budgetSec <= 0 ||
+        !Number.isFinite(maxUsd) ||
+        maxUsd < 0 ||
+        model === ""
+      ) {
+        console.error("Usage: assay check <turn> [--budget 90] [--model <id>] [--max-usd 1.00] [--json]");
+        process.exitCode = 1;
+        return;
+      }
+      const apiKey = process.env["FIREWORKS_API_KEY"];
+      if (apiKey === undefined || apiKey === "") {
+        console.log("Set FIREWORKS_API_KEY to use check");
+        return;
+      }
+      const root = gitRoot(process.cwd()) ?? process.cwd();
+      try {
+        const result = await runBehaviorCheck(root, {
+          turn,
+          apiKey,
+          budgetSec,
+          model,
+          maxUsd,
+        });
+        if (rest.includes("--json")) {
+          console.log(
+            JSON.stringify(
+              {
+                turn: result.turn,
+                ...result.behavior,
+                requestedModel: result.requestedModel,
+                servedModels: result.servedModels,
+                testFile: result.testFile,
+                skippedFunctions: result.skippedFunctions,
+                functionDetails: result.functionDetails,
+                invalidInputs: result.invalidInputs,
+              },
+              null,
+              2,
+            ),
+          );
+        } else {
+          console.log(formatBehaviorCheck(result));
+        }
+        if (result.behavior.status === "error") process.exitCode = 1;
       } catch (error) {
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;
