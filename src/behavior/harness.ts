@@ -5,8 +5,9 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
-import { extname } from "node:path";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CallOutcome } from "./canonical.js";
 
@@ -57,15 +58,20 @@ class SideProcess {
   private pending = new Map<number, PendingCall>();
   private readyResolve: ((result: { ok: boolean; error?: string }) => void) | null = null;
   private readyTimer: NodeJS.Timeout | null = null;
+  private homeDir: string;
 
   constructor(cwd: string, env: NodeJS.ProcessEnv) {
+    // A fresh HOME and TMPDIR per child, so generated calls cannot write into
+    // the real home directory.
+    this.homeDir = mkdtempSync(join(tmpdir(), "assay-home-"));
+    const childEnv = { ...env, HOME: this.homeDir, TMPDIR: this.homeDir };
     const args: string[] = [];
     const loader = tsxLoaderPath();
     if (loader !== null) args.push("--import", loader);
     args.push(childScriptPath());
     this.child = spawn(process.execPath, args, {
       cwd,
-      env,
+      env: childEnv,
       stdio: ["ignore", "pipe", "pipe", "ipc"],
       detached: true,
     });
@@ -174,6 +180,11 @@ class SideProcess {
       }
     }
     this.failAll({ status: "error", canonical: "", error: "harness child killed" });
+    try {
+      rmSync(this.homeDir, { recursive: true, force: true });
+    } catch {
+      // Best effort.
+    }
   }
 }
 

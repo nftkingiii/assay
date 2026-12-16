@@ -42,6 +42,8 @@ export interface BehaviorCheckResult {
   servedModels: string[];
   /** response.model for each round, in order. */
   roundModels: string[];
+  /** Wall time of the generation request for each round, in order. */
+  roundTimings: Array<{ model: string; wallMs: number }>;
   testFile: string | null;
   stoppedBy: "budget" | "cost" | "skipped" | "error";
   skippedFunctions: Array<{ file: string; name: string; reason: string }>;
@@ -162,6 +164,10 @@ function revive(value) {
 
 const TIMEOUT = Symbol("timeout");
 
+function sanitize(text) {
+  return text.split(process.cwd()).join("<root>").split(process.argv[1] ?? "").join("<root>");
+}
+
 async function outcome(fn, args) {
   let timer;
   try {
@@ -171,7 +177,7 @@ async function outcome(fn, args) {
         timer = setTimeout(() => reject(TIMEOUT), 2000);
       }),
     ]);
-    return canonical(value);
+    return sanitize(canonical(value));
   } catch (error) {
     if (error === TIMEOUT) return "{timeout}";
     return \`{threw:\${JSON.stringify(errorClass(error))}}\`;
@@ -257,6 +263,7 @@ export async function runBehaviorCheck(
     requestedModel,
     servedModels: [],
     roundModels: [],
+    roundTimings: [],
     testFile: null,
     stoppedBy: "skipped",
     skippedFunctions: [],
@@ -365,6 +372,7 @@ export async function runBehaviorCheck(
     const allDifferences: BehaviorDifference[] = [];
     const servedModels: string[] = [];
     const roundModels: string[] = [];
+    const roundTimings: Array<{ model: string; wallMs: number }> = [];
     let rounds = 0;
     let inputsTried = 0;
     let invalidInputs = 0;
@@ -405,6 +413,7 @@ export async function runBehaviorCheck(
       });
 
       let generated: GenerateResponse;
+      const roundStarted = now();
       try {
         generated = await requestGeneratedInputs(prompt, {
           apiKey: options.apiKey,
@@ -433,6 +442,7 @@ export async function runBehaviorCheck(
       tokens.input += generated.tokens.input;
       tokens.output += generated.tokens.output;
       roundModels.push(generated.model);
+      roundTimings.push({ model: generated.model, wallMs: now() - roundStarted });
       if (!servedModels.includes(generated.model)) servedModels.push(generated.model);
 
       const cached = Math.min(generated.cachedInput, generated.tokens.input);
@@ -527,6 +537,10 @@ export async function runBehaviorCheck(
       nondeterministic: state.nondeterministic,
     }));
 
+    // A run that tried no inputs is not evidence that behavior matched.
+    if (errorReason === null && inputsTried === 0) {
+      errorReason = "no valid inputs generated";
+    }
     const status: BehaviorField["status"] =
       errorReason !== null ? "error" : allDifferences.length > 0 ? "differs" : "same-so-far";
     const behavior: BehaviorField = {
@@ -561,6 +575,7 @@ export async function runBehaviorCheck(
     return baseResult(behavior, {
       servedModels,
       roundModels,
+      roundTimings,
       testFile,
       stoppedBy,
       skippedFunctions,

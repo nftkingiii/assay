@@ -107,6 +107,8 @@ test("a check stops when the time budget ends and records same-so-far", async ()
     assert.equal(result.behavior.status, "same-so-far");
     assert.equal(result.stoppedBy, "budget");
     assert.ok(result.behavior.rounds >= 1);
+    assert.equal(result.roundTimings.length, result.behavior.rounds);
+    assert.ok(result.roundTimings.every((r) => r.wallMs >= 0));
     assert.ok(result.behavior.inputsTried >= 1);
     assert.ok(result.behavior.inputsTried <= result.behavior.rounds);
     assert.ok(elapsed >= 150, `expected the loop to use the budget, took ${elapsed}ms`);
@@ -194,10 +196,13 @@ test("invalid JSON from the model is dropped, counted and does not crash", async
       maxUsd: 1,
       fetchImpl: mock.fetchImpl,
     });
-    assert.equal(result.behavior.status, "same-so-far");
+    // Zero inputs tried is an error, not evidence that behavior matched.
+    assert.equal(result.behavior.status, "error");
+    assert.equal(result.behavior.reason, "no valid inputs generated");
     assert.equal(result.behavior.inputsTried, 0);
     assert.ok(result.behavior.rounds >= 1);
     assert.equal(result.invalidInputs, result.behavior.rounds);
+    assert.match(formatBehaviorCheck(result), /Error: no valid inputs generated/);
   } finally {
     setup.cleanup();
   }
@@ -236,7 +241,9 @@ test("a request aborted when the budget runs out stops as budget, not error", as
       maxUsd: 1,
       fetchImpl,
     });
-    assert.equal(result.behavior.status, "same-so-far");
+    // No inputs were tried, so the run is an error, not same-so-far.
+    assert.equal(result.behavior.status, "error");
+    assert.equal(result.behavior.reason, "no valid inputs generated");
     assert.equal(result.stoppedBy, "budget");
     assert.equal(result.behavior.rounds, 0);
   } finally {

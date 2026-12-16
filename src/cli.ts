@@ -154,6 +154,7 @@ async function main(): Promise<void> {
                 requestedModel: result.requestedModel,
                 servedModels: result.servedModels,
                 roundModels: result.roundModels,
+                roundTimings: result.roundTimings,
                 stoppedBy: result.stoppedBy,
                 testFile: result.testFile,
                 skippedFunctions: result.skippedFunctions,

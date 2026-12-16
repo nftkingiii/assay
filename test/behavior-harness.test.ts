@@ -201,8 +201,63 @@ test("strippedEnv removes FIREWORKS_API_KEY and *_KEY, *_TOKEN, *_SECRET variabl
     assert.match(canonical, /"apiKey":null/);
     assert.match(canonical, /"token":null/);
     assert.match(canonical, /"secret":null/);
-    assert.match(canonical, /"home":"\/tmp\/fake-home"/);
+    // HOME and TMPDIR are overridden to a fresh temp dir, not the passed value.
+    assert.doesNotMatch(canonical, /\/tmp\/fake-home/);
+    const home = /"home":"([^"]+)"/.exec(canonical)?.[1] ?? "";
+    assert.ok(home.includes("assay-home-"), canonical);
+    assert.ok(canonical.includes(`"tmp":${JSON.stringify(home)}`));
     assert.doesNotMatch(canonical, /fw_secret/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("temp root and harness argv path are replaced with <root> in canonical output", async () => {
+  const first = initRepo();
+  const second = initRepo();
+  try {
+    copyFileSync(join(FIXTURES, "path-echo.ts"), join(first, "path-echo.ts"));
+    copyFileSync(join(FIXTURES, "path-echo.ts"), join(second, "path-echo.ts"));
+    const a = await runInputs({
+      cwd: first,
+      modulePath: "path-echo.ts",
+      exportName: "where",
+      inputs: [[]],
+    });
+    const b = await runInputs({
+      cwd: second,
+      modulePath: "path-echo.ts",
+      exportName: "where",
+      inputs: [[]],
+    });
+    assert.equal(a[0]?.canonical, '"<root>|<root>"');
+    assert.equal(b[0]?.canonical, '"<root>|<root>"');
+    assert.equal(a[0]?.canonical, b[0]?.canonical);
+  } finally {
+    rmSync(first, { recursive: true, force: true });
+    rmSync(second, { recursive: true, force: true });
+  }
+});
+
+test("the child HOME and TMPDIR are a fresh temp dir, not the real home", async () => {
+  const root = initRepo();
+  const realHomeProbe = join(process.env.HOME ?? "", "assay-home-probe.txt");
+  assert.equal(existsSync(realHomeProbe), false);
+  try {
+    copyFileSync(join(FIXTURES, "home-check.ts"), join(root, "home-check.ts"));
+    const results = await runInputs({
+      cwd: root,
+      modulePath: "home-check.ts",
+      exportName: "probe",
+      inputs: [[]],
+    });
+    const canonical = results[0]?.canonical ?? "";
+    const home = /"home":"([^"]+)"/.exec(canonical)?.[1] ?? "";
+    assert.ok(home.includes("assay-home-"), canonical);
+    assert.notEqual(home, process.env.HOME);
+    assert.ok(canonical.includes(`"tmp":${JSON.stringify(home)}`));
+    assert.match(canonical, /"same":true/);
+    assert.equal(existsSync(realHomeProbe), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

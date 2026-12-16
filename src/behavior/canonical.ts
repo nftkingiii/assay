@@ -124,6 +124,19 @@ export function canonicalize(value: unknown): string {
   return serialize(value, new Set<object>());
 }
 
+/**
+ * Replace environment-specific paths (the temp tree root, the harness argv
+ * path) with "<root>" so the two sides compare on behavior, not on which temp
+ * directory they ran in.
+ */
+export function sanitizeCanonical(text: string, paths: string[]): string {
+  let out = text;
+  for (const path of paths) {
+    if (path !== "") out = out.split(path).join("<root>");
+  }
+  return out;
+}
+
 /** Serialize a thrown value: compared by error class, not message, by default. */
 export function canonicalError(error: unknown): string {
   return `{threw:${quote(errorClass(error))}}`;

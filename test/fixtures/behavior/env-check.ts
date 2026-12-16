@@ -5,5 +5,6 @@ export function readEnv(): Record<string, string | null> {
     token: process.env.SOME_TOKEN ?? null,
     secret: process.env.MY_SECRET ?? null,
     home: process.env.HOME ?? null,
+    tmp: process.env.TMPDIR ?? null,
   };
 }
