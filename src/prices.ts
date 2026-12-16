@@ -105,6 +105,29 @@ export function costOf(tokens: Tokens, model: string, prices: PricesFile | null)
   return Number.isFinite(cost) ? cost : null;
 }
 
+/**
+ * The highest known DeepSeek rate in a price table. Used only as a
+ * worst-case estimate to enforce --max-usd when a served model has no price
+ * of its own.
+ */
+export function highestDeepSeekRate(
+  prices: PricesFile | null,
+): { model: string; price: ModelPrice } | null {
+  if (prices === null) return null;
+  let best: { model: string; price: ModelPrice } | null = null;
+  for (const [model, price] of Object.entries(prices.models)) {
+    if (!/^deepseek/i.test(model)) continue;
+    if (
+      best === null ||
+      price.output > best.price.output ||
+      (price.output === best.price.output && price.input > best.price.input)
+    ) {
+      best = { model, price };
+    }
+  }
+  return best;
+}
+
 export function formatUsd(value: number | null): string {
   if (value === null) return "unknown";
   if (value === 0) return "$0.00";

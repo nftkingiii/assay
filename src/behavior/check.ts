@@ -9,7 +9,7 @@ import { join, relative, sep } from "node:path";
 import { EMPTY_TREE } from "../git.js";
 import { readRows, updateRow } from "../ledger.js";
 import type { BehaviorDifference, BehaviorField, LedgerRow } from "../ledger.js";
-import { costOf, formatUsd, loadDefaultPrices } from "../prices.js";
+import { costOf, formatUsd, highestDeepSeekRate, loadDefaultPrices } from "../prices.js";
 import { buildGeneratePrompt, requestGeneratedInputs } from "./generate.js";
 import type { GenerateResponse, PromptDifference } from "./generate.js";
 import { DifferentialSession } from "./harness.js";
@@ -52,6 +52,12 @@ export interface BehaviorCheckResult {
     nondeterministic: number;
   }>;
   invalidInputs: number;
+  /** Estimated cost of unpriced rounds, using the highest known DeepSeek rate. */
+  estimatedCostUsd: number;
+  /** Actual cost plus the estimate above, used to enforce --max-usd. */
+  capSpendUsd: number;
+  /** Model whose rate was used for the cap estimate, if any. */
+  capEstimateModel: string | null;
 }
 
 function gitText(root: string, args: string[]): string {
@@ -237,6 +243,9 @@ export async function runBehaviorCheck(
     skippedFunctions: [],
     functionDetails: [],
     invalidInputs: 0,
+    estimatedCostUsd: 0,
+    capSpendUsd: 0,
+    capEstimateModel: null,
     ...extra,
   });
 
@@ -333,6 +342,7 @@ export async function runBehaviorCheck(
     }
 
     const prices = loadDefaultPrices();
+    const fallbackRate = highestDeepSeekRate(prices);
     const allDifferences: BehaviorDifference[] = [];
     const servedModels: string[] = [];
     let rounds = 0;
@@ -342,6 +352,7 @@ export async function runBehaviorCheck(
     let stoppedBy: "budget" | "cost" | "error" = "budget";
     const tokens = { input: 0, output: 0 };
     let cost = 0;
+    let estimatedCost = 0;
     let costUnknown = false;
 
     // The budget clock starts once the trees and modules are ready, so the
@@ -354,7 +365,9 @@ export async function runBehaviorCheck(
         stoppedBy = "budget";
         break;
       }
-      if (!costUnknown && cost >= maxUsd) {
+      // The cap counts real list-price costs plus, for unpriced models, an
+      // estimate at the highest known DeepSeek rate (labeled as an estimate).
+      if (cost + estimatedCost >= maxUsd) {
         stoppedBy = "cost";
         break;
       }
@@ -412,8 +425,24 @@ export async function runBehaviorCheck(
         generated.model,
         prices,
       );
-      if (roundCost === null) costUnknown = true;
-      else cost += roundCost;
+      if (roundCost === null) {
+        costUnknown = true;
+        if (fallbackRate !== null) {
+          const estimated = costOf(
+            {
+              input: Math.max(0, generated.tokens.input - cached),
+              output: generated.tokens.output,
+              cacheRead: cached,
+              cacheWrite: 0,
+            },
+            fallbackRate.model,
+            prices,
+          );
+          if (estimated !== null) estimatedCost += estimated;
+        }
+      } else {
+        cost += roundCost;
+      }
 
       const fresh: unknown[][] = [];
       for (const args of generated.inputs) {
@@ -515,6 +544,9 @@ export async function runBehaviorCheck(
       skippedFunctions,
       functionDetails,
       invalidInputs,
+      estimatedCostUsd: estimatedCost,
+      capSpendUsd: cost + estimatedCost,
+      capEstimateModel: estimatedCost > 0 ? (fallbackRate?.model ?? null) : null,
     });
   } finally {
     for (const state of states) state.session.close();
@@ -560,6 +592,11 @@ export function formatBehaviorCheck(result: BehaviorCheckResult): string {
   if (result.invalidInputs > 0) lines.push(`Invalid JSON items dropped: ${result.invalidInputs}`);
   lines.push(`Tokens: ${b.tokens.input} input, ${b.tokens.output} output`);
   lines.push(`Cost: ${formatUsd(b.costUsd === "unknown" ? null : b.costUsd)} (list-price estimate)`);
+  if (result.estimatedCostUsd > 0) {
+    lines.push(
+      `Cost cap estimate: ${formatUsd(result.estimatedCostUsd)} at the highest known DeepSeek rate (${result.capEstimateModel ?? "unknown"}); labeled as an estimate, used only to enforce --max-usd`,
+    );
+  }
   lines.push(`Status: ${b.status}`);
   if (result.testFile !== null) {
     lines.push(`Regression tests written to ${result.testFile}`);

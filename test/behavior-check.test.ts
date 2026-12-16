@@ -149,6 +149,39 @@ test("a check stops when the estimated cost reaches --max-usd", async () => {
   }
 });
 
+test("an unpriced model still stops at --max-usd using the highest known DeepSeek rate as a labeled estimate", async () => {
+  const setup = setupTurn("same-before.ts", "same-after.ts");
+  try {
+    const mock = mockFetch((call) => ({
+      model: "deepseek-v4p1-flash-1214",
+      content: JSON.stringify([[call, call + 1]]),
+      usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 },
+    }));
+    const result = await runBehaviorCheck(setup.root, {
+      turn: 2,
+      apiKey: "fw_test_key",
+      budgetSec: 10,
+      maxUsd: 1,
+      fetchImpl: mock.fetchImpl,
+    });
+    assert.equal(result.stoppedBy, "cost");
+    assert.equal(result.behavior.rounds, 1);
+    assert.equal(result.behavior.model, "deepseek-v4p1-flash-1214");
+    // The model itself has no price, so the ledger cost stays unknown.
+    assert.equal(result.behavior.costUsd, "unknown");
+    // Estimate uses the highest known DeepSeek rate: 1.2 input + 4.8 output.
+    assert.equal(result.estimatedCostUsd, 6);
+    assert.equal(result.capSpendUsd, 6);
+    assert.equal(result.capEstimateModel, "deepseek-v4p1-flash-1214-ultrafast");
+    const text = formatBehaviorCheck(result);
+    assert.match(text, /Cost: unknown \(list-price estimate\)/);
+    assert.match(text, /Cost cap estimate: \$6\.00 at the highest known DeepSeek rate/);
+    assert.match(text, /labeled as an estimate/);
+  } finally {
+    setup.cleanup();
+  }
+});
+
 test("invalid JSON from the model is dropped, counted and does not crash", async () => {
   const setup = setupTurn("same-before.ts", "same-after.ts");
   try {
