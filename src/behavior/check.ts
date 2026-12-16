@@ -40,6 +40,8 @@ export interface BehaviorCheckResult {
   behavior: BehaviorField;
   requestedModel: string;
   servedModels: string[];
+  /** response.model for each round, in order. */
+  roundModels: string[];
   testFile: string | null;
   stoppedBy: "budget" | "cost" | "skipped" | "error";
   skippedFunctions: Array<{ file: string; name: string; reason: string }>;
@@ -254,6 +256,7 @@ export async function runBehaviorCheck(
     behavior,
     requestedModel,
     servedModels: [],
+    roundModels: [],
     testFile: null,
     stoppedBy: "skipped",
     skippedFunctions: [],
@@ -361,6 +364,7 @@ export async function runBehaviorCheck(
     const fallbackRate = highestDeepSeekRate(prices);
     const allDifferences: BehaviorDifference[] = [];
     const servedModels: string[] = [];
+    const roundModels: string[] = [];
     let rounds = 0;
     let inputsTried = 0;
     let invalidInputs = 0;
@@ -428,6 +432,7 @@ export async function runBehaviorCheck(
       invalidInputs += generated.invalid;
       tokens.input += generated.tokens.input;
       tokens.output += generated.tokens.output;
+      roundModels.push(generated.model);
       if (!servedModels.includes(generated.model)) servedModels.push(generated.model);
 
       const cached = Math.min(generated.cachedInput, generated.tokens.input);
@@ -555,6 +560,7 @@ export async function runBehaviorCheck(
     updateRow(ledgerPath, options.turn, { behavior });
     return baseResult(behavior, {
       servedModels,
+      roundModels,
       testFile,
       stoppedBy,
       skippedFunctions,

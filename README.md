@@ -248,7 +248,7 @@ glm-5p3                                 3        3       100%       0          n
 Total                                   8        7       100%       0          n/a                    $0.31
 ```
 
-In the Gasward run, DeepSeek's cost per passing change was $0.02 and GLM 5.3's was $0.69.
+In the Gasward run, cost per passing change was $0.02 for deepseek-v4p1-flash-1017-ultrafast and $0.69 for glm-5p3 (total cost $2.16 across 8 turns).
 
 Parallax run (exported: [docs/evidence/parallax.jsonl](docs/evidence/parallax.jsonl)):
 
@@ -267,7 +267,7 @@ glm-5p3-flash                           1        1       100%       0          n
 Total                                  11       10       100%       0          n/a                    $0.38
 ```
 
-In the parallax run, deepseek-v4p1-flash-1214-ultrafast came to $0.08 per passing change at the Ultra-fast rate, deepseek-v4p1-flash-1017-ultrafast to $0.13, glm-5p3 to $1.53 and glm-5p3-flash to $0.06.
+In the parallax run, cost per passing change was $0.08 for deepseek-v4p1-flash-1214-ultrafast at the Ultra-fast rate, $0.13 for deepseek-v4p1-flash-1017-ultrafast, $1.53 for glm-5p3 and $0.06 for glm-5p3-flash.
 
 Goldrush run (exported: [docs/evidence/goldrush.jsonl](docs/evidence/goldrush.jsonl)):
 
@@ -284,7 +284,7 @@ glm-5p3                                 1        0        n/a       0          n
 Total                                   7        6       100%       0          n/a                    $0.36
 ```
 
-In the goldrush run, deepseek-v4p1-flash-1214-ultrafast came to $0.09 per passing change at the Ultra-fast rate; the single glm-5p3 turn changed no files.
+In the goldrush run, cost per passing change for deepseek-v4p1-flash-1214-ultrafast was $0.09 at the Ultra-fast rate; the single glm-5p3 turn changed no files.
 
 The `examples/tiny-api` demo ledgers are separate and seeded; see the next
 section.

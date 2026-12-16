@@ -139,6 +139,7 @@ test("a check stops when the estimated cost reaches --max-usd", async () => {
     });
     assert.equal(result.stoppedBy, "cost");
     assert.equal(result.behavior.rounds, 1);
+    assert.deepEqual(result.roundModels, [MODEL]);
     assert.equal(mock.calls(), 1);
     assert.equal(typeof result.behavior.costUsd, "number");
     assert.ok(typeof result.behavior.costUsd === "number" && result.behavior.costUsd >= 1);
