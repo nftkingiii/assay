@@ -170,19 +170,25 @@ found. Unknown is never reported as zero. Add the model to
 
 ## Real use
 
-Two of the ledgers behind Assay come from real work, not demo runs:
+Four of the ledgers behind Assay come from real work, not demo runs:
 
 - **Dogfood ledger:** `.assay/ledger.jsonl` in this repo, written by the Stop
   hook on every turn of building Assay itself.
 - **Gasward run:** the ledger in the separate Gasward project
   (`~/gasward/.assay/ledger.jsonl`), written while working on Gasward through
   Nexus Auto.
+- **Parallax run:** the ledger in the separate Parallax project
+  (`~/parallax/.assay/ledger.jsonl`).
+- **Goldrush run:** the ledger in the separate Goldrush project
+  (`~/goldrush-gh/.assay/ledger.jsonl`).
 
 To produce the numbers yourself, run these in each repo:
 
 ```bash
 cd ~/assay && assay summary
 cd ~/gasward && assay summary
+cd ~/parallax && assay summary
+cd ~/goldrush-gh && assay summary
 ```
 
 For the machine-readable form or the report:
@@ -210,10 +216,13 @@ Prices read 2026-12-15 from https://fireworks.ai/pricing. All costs are list-pri
 
 Model                               Turns  Changes  Pass rate  Breaks  Rework cost  Cost per passing change
 ----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
-deepseek-v4p1-flash-1017-ultrafast     11       11       100%       0          n/a                    $0.19
+deepseek-v4p1-flash-1017-ultrafast     12       12       100%       0          n/a                    $0.17
+deepseek-v4p1-flash-1214-ultrafast      2        2       100%       0          n/a                  unknown
 glm-5p3-flash                           1        1       100%       0          n/a                    $0.29
 ----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
-Total                                  12       12       100%       0          n/a                    $0.19
+Total                                  15       15       100%       0          n/a                  unknown
+
+Priced turns only: $2.35 for 13 of 15 turns, covering 13 of 15 changes (list-price estimate)
 
 Backfilled turns: #1, #2 (test results were added later with assay test-turn).
 ```
@@ -235,12 +244,52 @@ Total                                   8        7       100%       0          n
 
 In the Gasward run, DeepSeek's cost per passing change was $0.02 and GLM 5.3's was $0.69.
 
+Parallax run:
+
+```
+Assay summary (list-price estimate)
+Real use: parallax, my own project, coded on Nexus Auto
+Prices read 2026-12-15 from https://fireworks.ai/pricing. All costs are list-price estimates.
+
+Model                               Turns  Changes  Pass rate  Breaks  Rework cost  Cost per passing change
+----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
+deepseek-v4p1-flash-1214-ultrafast      4        4       100%       0          n/a                  unknown
+deepseek-v4p1-flash-1017-ultrafast      2        2       100%       0          n/a                    $0.13
+glm-5p3-flash                           1        1       100%       0          n/a                    $0.06
+----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
+Total                                   7        7       100%       0          n/a                  unknown
+
+Priced turns only: $0.31 for 3 of 7 turns, covering 3 of 7 changes (list-price estimate)
+```
+
+In the parallax run, deepseek-v4p1-flash-1214-ultrafast has an unknown price, deepseek-v4p1-flash-1017-ultrafast came to $0.13 and glm-5p3-flash to $0.06 per passing change, and the priced turns only cover $0.31 for 3 of 7 turns.
+
+Goldrush run:
+
+```
+Assay summary (list-price estimate)
+Real use: goldrush, my own project, coded on Nexus Auto
+Prices read 2026-12-15 from https://fireworks.ai/pricing. All costs are list-price estimates.
+
+Model                               Turns  Changes  Pass rate  Breaks  Rework cost  Cost per passing change
+----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
+deepseek-v4p1-flash-1214-ultrafast      6        6       100%       0          n/a                  unknown
+glm-5p3                                 1        0        n/a       0          n/a                      n/a
+----------------------------------  -----  -------  ---------  ------  -----------  -----------------------
+Total                                   7        6       100%       0          n/a                  unknown
+
+Priced turns only: $1.62 for 1 of 7 turns, covering 0 of 6 changes (list-price estimate)
+```
+
+In the goldrush run, deepseek-v4p1-flash-1214-ultrafast has an unknown price, and the only priced turn is a glm-5p3 turn with 0 changes, so $1.62 covers 1 of 7 turns and 0 of 6 changes.
+
 The `examples/tiny-api` demo ledgers are separate and seeded; see the next
 section.
 
 ## What is seeded and what is real
 
-- **Real:** the dogfood ledger and the Gasward run (see Real use above). Assay
+- **Real:** the dogfood ledger and the Gasward, Parallax and Goldrush runs (see
+  Real use above). Assay
   was built in a Claude Code session on Nexus Auto and recorded its own turns;
   the rows in `.assay/ledger.jsonl` come from those real sessions.
 - **Scripted run:** `~/tiny-api-demo` is the six-prompt run from
