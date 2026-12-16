@@ -46,6 +46,7 @@ Then code as usual. After each turn:
 assay summary          # per-model table
 assay summary --json   # the same numbers as JSON, for CI
 assay doctor           # check the hook, CLI path, test command and model prices
+assay export --out <f> # scrubbed copy of the ledger for publishing
 assay report [--open]  # self-contained HTML report at .assay/report.html
 assay explain <turn>   # ask Nexus Auto why a turn broke the tests
 ```
@@ -206,9 +207,12 @@ jq -r '[.turn, .timestamp, .model, .sessionId] | @tsv' .assay/ledger.jsonl
 ```
 
 The output below is exactly as printed; nothing in this section is rounded or
-edited.
+edited. Exported copies of the four real ledgers are in `docs/evidence/`
+(linked below), written with `assay export --out <file>`: transcript paths,
+session ids, last uuids and home paths are removed, and each row carries its
+list-price `cost` (null when the model's price is unknown).
 
-Dogfood ledger:
+Dogfood ledger (exported: [docs/evidence/assay.jsonl](docs/evidence/assay.jsonl)):
 
 ```
 Assay summary (list-price estimate)
@@ -227,7 +231,7 @@ Priced turns only: $2.35 for 13 of 15 turns, covering 13 of 15 changes (list-pri
 Backfilled turns: #1, #2 (test results were added later with assay test-turn).
 ```
 
-Gasward run:
+Gasward run (exported: [docs/evidence/gasward.jsonl](docs/evidence/gasward.jsonl)):
 
 ```
 Assay summary (list-price estimate)
@@ -244,7 +248,7 @@ Total                                   8        7       100%       0          n
 
 In the Gasward run, DeepSeek's cost per passing change was $0.02 and GLM 5.3's was $0.69.
 
-Parallax run:
+Parallax run (exported: [docs/evidence/parallax.jsonl](docs/evidence/parallax.jsonl)):
 
 ```
 Assay summary (list-price estimate)
@@ -264,7 +268,7 @@ Priced turns only: $0.31 for 3 of 7 turns, covering 3 of 7 changes (list-price e
 
 In the parallax run, deepseek-v4p1-flash-1214-ultrafast has an unknown price, deepseek-v4p1-flash-1017-ultrafast came to $0.13 and glm-5p3-flash to $0.06 per passing change, and the priced turns only cover $0.31 for 3 of 7 turns.
 
-Goldrush run:
+Goldrush run (exported: [docs/evidence/goldrush.jsonl](docs/evidence/goldrush.jsonl)):
 
 ```
 Assay summary (list-price estimate)

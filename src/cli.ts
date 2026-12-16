@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { runInit } from "./init.js";
 import { formatDoctor, runDoctor } from "./doctor.js";
+import { runExport } from "./export.js";
 import { explainTurn } from "./explain.js";
 import { runRecord } from "./record.js";
 import { writeReport } from "./report.js";
@@ -16,6 +17,7 @@ Usage:
   assay record                    Record the turn that just ended (called by the Stop hook)
   assay summary [--json]          Per-model table, or the same numbers as JSON for CI
   assay doctor                    Check the hook, the CLI path, the test command and model prices
+  assay export --out <file>       Write a scrubbed copy of the ledger (no paths, session ids or keys)
   assay report [--open]           Write a self-contained HTML report to .assay/report.html
   assay explain <turn>            Ask Nexus Auto why a turn broke the tests (needs FIREWORKS_API_KEY)
   assay test-turn <n> [--checkpoint]
@@ -48,6 +50,27 @@ async function main(): Promise<void> {
       const { path } = writeReport(root, rest.includes("--open"));
       console.log(`Report written to ${path}`);
       console.log("Costs in the report are list-price estimates.");
+      return;
+    }
+    case "export": {
+      const index = rest.indexOf("--out");
+      const outPath = index === -1 ? null : (rest[index + 1] ?? null);
+      if (outPath === null) {
+        console.error('Usage: assay export --out <file>');
+        process.exitCode = 1;
+        return;
+      }
+      const root = gitRoot(process.cwd()) ?? process.cwd();
+      try {
+        const result = runExport(root, outPath);
+        console.log(`Exported ${result.turns} turn${result.turns === 1 ? "" : "s"} to ${result.path}`);
+        console.log(
+          "Transcript paths, session ids, last uuids and home paths were removed; costs are list-price estimates (null means unknown).",
+        );
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      }
       return;
     }
     case "doctor": {
