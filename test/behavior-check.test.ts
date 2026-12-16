@@ -188,6 +188,28 @@ test("an empty reply from a reasoning model is counted as invalid and the loop c
   }
 });
 
+test("a request aborted when the budget runs out stops as budget, not error", async () => {
+  const setup = setupTurn("same-before.ts", "same-after.ts");
+  try {
+    const fetchImpl = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    }) as unknown as typeof fetch;
+    const result = await runBehaviorCheck(setup.root, {
+      turn: 2,
+      apiKey: "fw_test_key",
+      budgetSec: 0.05,
+      maxUsd: 1,
+      fetchImpl,
+    });
+    assert.equal(result.behavior.status, "same-so-far");
+    assert.equal(result.stoppedBy, "budget");
+    assert.equal(result.behavior.rounds, 0);
+  } finally {
+    setup.cleanup();
+  }
+});
+
 test("an API error exits cleanly and records status error", async () => {
   const setup = setupTurn("same-before.ts", "same-after.ts");
   try {

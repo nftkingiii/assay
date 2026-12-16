@@ -380,6 +380,15 @@ export async function runBehaviorCheck(
           timeoutMs: Math.max(1, deadline - now()),
         });
       } catch (error) {
+        const isAbort =
+          error instanceof Error &&
+          (error.name === "TimeoutError" || error.name === "AbortError");
+        if (isAbort && now() >= deadline) {
+          // The budget ran out while a request was in flight: that is a
+          // normal stop, not an API error.
+          stoppedBy = "budget";
+          break;
+        }
         errorReason = error instanceof Error ? error.message : String(error);
         stoppedBy = "error";
         break;
