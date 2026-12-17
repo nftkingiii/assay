@@ -81,6 +81,44 @@ test("export contains no /home/, fw_ or session id, even inside test output or e
   assert.match(text, /~\/project\/src\/date\.ts/);
 });
 
+test("export keeps the behavior field and scrubs its strings", () => {
+  const sessionId = "00000000-0000-4000-8000-0000000000aa";
+  const row = makeRow(2, {
+    ...changed(),
+    sessionId,
+    behavior: {
+      status: "differs",
+      budgetSec: 90,
+      model: "glm-5p3-flash",
+      rounds: 2,
+      inputsTried: 3,
+      functions: [{ file: "src/a.ts", name: "f", inputsTried: 3, differences: 1 }],
+      differences: [
+        {
+          file: "src/a.ts",
+          name: "f",
+          args: ["/home/USER/secret/input", "fw_abcdef123456", sessionId],
+          before: "Date(\"2026-01-01T00:00:00.000Z\")",
+          after: "Date(\"2026-02-01T00:00:00.000Z\")",
+        },
+      ],
+      tokens: { input: 100, output: 50 },
+      costUsd: 0.01,
+      at: "2026-12-16T00:00:00.000Z",
+    },
+  });
+  const [exported] = exportRows([row], prices);
+  assert.ok(exported !== undefined);
+  assert.equal(exported.behavior?.status, "differs");
+  assert.equal(exported.behavior?.functions[0]?.differences, 1);
+  assert.equal(exported.behavior?.differences[0]?.before, 'Date("2026-01-01T00:00:00.000Z")');
+  const text = formatExport([row], prices);
+  assert.doesNotMatch(text, /\/home\//);
+  assert.doesNotMatch(text, /fw_/);
+  assert.doesNotMatch(text, new RegExp(sessionId));
+  assert.match(text, /~\/secret\/input/);
+});
+
 test("assay export --out writes one scrubbed JSON line per turn", () => {
   const dir = mkdtempSync(join(tmpdir(), "assay-export-test-"));
   try {

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { costOf, formatUsd, loadPrices, packageDefaultPricesPath } from "../src/prices.js";
+import { costOf, formatUsd, highestDeepSeekRate, loadPrices, packageDefaultPricesPath } from "../src/prices.js";
 import type { PricesFile } from "../src/prices.js";
 
 const prices: PricesFile = {
@@ -40,6 +40,26 @@ test("costOf prices cache writes at the input rate", () => {
 test("an unknown model has an unknown cost, never zero", () => {
   const cost = costOf({ input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0 }, "mystery-1", prices);
   assert.equal(cost, null);
+});
+
+test("highestDeepSeekRate picks the highest known DeepSeek rate and ignores other models", () => {
+  const table: PricesFile = {
+    ...prices,
+    models: {
+      "glm-5p3": { input: 9, cachedInput: 1, output: 99 },
+      "deepseek-a": { input: 0.3, cachedInput: 0.006, output: 1.2 },
+      "deepseek-b": { input: 1.2, cachedInput: 0.024, output: 4.8 },
+      "other-deepseek-like": { input: 10, cachedInput: 1, output: 50 },
+    },
+  };
+  const best = highestDeepSeekRate(table);
+  assert.equal(best?.model, "deepseek-b");
+  assert.deepEqual(best?.price, { input: 1.2, cachedInput: 0.024, output: 4.8 });
+  assert.equal(highestDeepSeekRate({ ...prices, models: {} }), null);
+  assert.equal(highestDeepSeekRate(null), null);
+  // The shipped default table has the Ultra-fast rate as the highest DeepSeek rate.
+  const shipped = loadPrices("/tmp/assay-no-such-repo-for-prices-test");
+  assert.equal(highestDeepSeekRate(shipped)?.model, "deepseek-v4p1-flash-1214-ultrafast");
 });
 
 test("a missing price file makes every cost unknown", () => {
@@ -79,19 +99,23 @@ test("loadPrices falls back to the price table shipped with the package", () => 
   }
 });
 
-test("deepseek-v4p1-flash-1214-ultrafast is left unpriced until a source lists it", () => {
+test("deepseek-v4p1-flash-1214-ultrafast carries the Ultra-fast price from the Dec 2 2026 post", () => {
   const dir = mkdtempSync(join(tmpdir(), "assay-prices-test-"));
   try {
     const shipped = loadPrices(dir);
     assert.ok(shipped !== null);
-    assert.equal(shipped.models["deepseek-v4p1-flash-1214-ultrafast"], undefined);
+    assert.deepEqual(shipped.models["deepseek-v4p1-flash-1214-ultrafast"], {
+      input: 1.2,
+      cachedInput: 0.024,
+      output: 4.8,
+    });
     assert.equal(
       costOf(
         { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 },
         "deepseek-v4p1-flash-1214-ultrafast",
         shipped,
       ),
-      null,
+      6,
     );
     // The 1017 model keeps its own price.
     assert.deepEqual(shipped.models["deepseek-v4p1-flash-1017-ultrafast"], {
@@ -99,6 +123,15 @@ test("deepseek-v4p1-flash-1214-ultrafast is left unpriced until a source lists i
       cachedInput: 0.006,
       output: 1.2,
     });
+    // An unlisted model stays unknown, never zero.
+    assert.equal(
+      costOf(
+        { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 },
+        "deepseek-v4p1-flash-1214",
+        shipped,
+      ),
+      null,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

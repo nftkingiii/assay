@@ -42,6 +42,40 @@ export function noChangeTests(): TestResult {
   };
 }
 
+export interface BehaviorFunctionStat {
+  file: string;
+  name: string;
+  inputsTried: number;
+  differences: number;
+}
+
+export interface BehaviorDifference {
+  file: string;
+  name: string;
+  args: unknown;
+  before: unknown;
+  after: unknown;
+}
+
+/** Result of `assay check`: old and new versions run side by side on generated inputs. */
+export interface BehaviorField {
+  status: "same-so-far" | "differs" | "skipped" | "error";
+  /** For skipped/error, e.g. "no exported functions changed", "module failed to load". */
+  reason?: string;
+  budgetSec: number;
+  /** As returned by the API (response.model), else the requested id. */
+  model: string;
+  rounds: number;
+  inputsTried: number;
+  functions: BehaviorFunctionStat[];
+  /** Capped at 10. */
+  differences: BehaviorDifference[];
+  tokens: { input: number; output: number };
+  /** List-price estimate, or "unknown" when the served model has no price. */
+  costUsd: number | "unknown";
+  at: string;
+}
+
 export interface LedgerRow {
   turn: number;
   timestamp: string;
@@ -62,6 +96,8 @@ export interface LedgerRow {
   backfilled?: boolean;
   /** True when only the failing-test detail was added later with `assay test-turn --checkpoint`. */
   failingTestsBackfilled?: boolean;
+  /** Set by `assay check`: behavior comparison of old and new versions of changed functions. */
+  behavior?: BehaviorField;
 }
 
 /** Normalise the legacy string form of `tests` into a TestResult. */

@@ -61,6 +61,13 @@ export function packageDefaultPricesPath(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..", "prices.default.json");
 }
 
+/** Load the price table shipped with the assay package, ignoring repo copies. */
+export function loadDefaultPrices(): PricesFile | null {
+  const path = packageDefaultPricesPath();
+  if (!existsSync(path)) return null;
+  return parsePrices(readFileSync(path, "utf8"));
+}
+
 /**
  * Load .assay/prices.json from the measured repo first, then a repo-level
  * prices.default.json, then the table shipped with the assay package. Returns
@@ -96,6 +103,29 @@ export function costOf(tokens: Tokens, model: string, prices: PricesFile | null)
       tokens.cacheWrite * price.input) /
     1_000_000;
   return Number.isFinite(cost) ? cost : null;
+}
+
+/**
+ * The highest known DeepSeek rate in a price table. Used only as a
+ * worst-case estimate to enforce --max-usd when a served model has no price
+ * of its own.
+ */
+export function highestDeepSeekRate(
+  prices: PricesFile | null,
+): { model: string; price: ModelPrice } | null {
+  if (prices === null) return null;
+  let best: { model: string; price: ModelPrice } | null = null;
+  for (const [model, price] of Object.entries(prices.models)) {
+    if (!/^deepseek/i.test(model)) continue;
+    if (
+      best === null ||
+      price.output > best.price.output ||
+      (price.output === best.price.output && price.input > best.price.input)
+    ) {
+      best = { model, price };
+    }
+  }
+  return best;
 }
 
 export function formatUsd(value: number | null): string {
