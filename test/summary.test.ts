@@ -310,6 +310,45 @@ test("formatSummary labels costs as list-price estimates and prints a table", ()
   assert.match(text, /glm-5p3-flash/);
 });
 
+test("summary counts behavior checked, differs and silent changes per model", () => {
+  const behavior = (status: "same-so-far" | "differs" | "error") => ({
+    status,
+    budgetSec: 20,
+    model: "glm-5p3-flash",
+    rounds: 1,
+    inputsTried: 10,
+    functions: [{ file: "src/a.ts", name: "f", inputsTried: 10, differences: status === "differs" ? 2 : 0 }],
+    differences: [],
+    tokens: { input: 1, output: 1 },
+    costUsd: 0,
+    at: "2026-12-16T00:00:00.000Z",
+  });
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass"), behavior: behavior("differs") }),
+    makeRow(2, { ...changed(), tests: testResult("pass"), behavior: behavior("same-so-far") }),
+    makeRow(3, { ...changed(), tests: testResult("fail"), behavior: behavior("differs") }),
+    makeRow(4, { ...changed(), tests: testResult("pass"), behavior: behavior("error") }),
+  ];
+  const summary = summarize(rows, prices);
+  const model = summary.models[0]!;
+  assert.equal(model.behaviorChecked, 3);
+  assert.equal(model.behaviorDiffers, 2);
+  assert.equal(model.silentChanges, 1);
+  assert.equal(summary.totals.behaviorChecked, 3);
+  assert.equal(summary.totals.silentChanges, 1);
+  assert.match(formatSummary(summary), /Behavior/);
+  assert.match(formatSummary(summary), /3 checked, 2 differs, 1 silent/);
+  const json = summaryToJson(summary);
+  assert.equal(json.models[0]?.behaviorChecked, 3);
+  assert.equal(json.models[0]?.behaviorDiffers, 2);
+  assert.equal(json.models[0]?.silentChanges, 1);
+});
+
+test("a model with no checked turns shows not checked", () => {
+  const rows = [makeRow(1, { ...changed(), tests: testResult("pass") })];
+  assert.match(formatSummary(summarize(rows, prices)), /not checked/);
+});
+
 test("an empty ledger says so plainly", () => {
   const text = formatSummary(summarize([], prices));
   assert.match(text, /No turns recorded yet/);

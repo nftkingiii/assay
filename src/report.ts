@@ -4,11 +4,11 @@ import { basename, join } from "node:path";
 import { analyze } from "./attribution.js";
 import type { BreakInfo } from "./attribution.js";
 import { hasChange, readRows, testsOf } from "./ledger.js";
-import type { LedgerRow, TestResult, TestStatus } from "./ledger.js";
+import type { BehaviorDifference, LedgerRow, TestResult, TestStatus } from "./ledger.js";
 import { readConfig } from "./config.js";
 import { formatUsd, loadPrices } from "./prices.js";
 import type { PricesFile } from "./prices.js";
-import { pricedOnlyLine, summarize } from "./summary.js";
+import { behaviorText, pricedOnlyLine, summarize } from "./summary.js";
 import type { ModelStats, Summary } from "./summary.js";
 
 function esc(value: string): string {
@@ -119,6 +119,7 @@ function modelTable(summary: Summary): string {
     "Pass rate",
     "Breaks",
     "Rework cost",
+    "Behavior",
     "Cost per passing change",
   ];
   const cell = (stats: ModelStats): string => {
@@ -131,6 +132,7 @@ function modelTable(summary: Summary): string {
       <td class="num">${rate}</td>
       <td class="num">${stats.breaks}</td>
       <td class="num">${rework}</td>
+      <td class="num">${esc(behaviorText(stats))}</td>
       <td class="num">${perChangeText(stats)}</td>
     </tr>`;
   };
@@ -146,6 +148,7 @@ function modelTable(summary: Summary): string {
         `<td class="num">${summary.totals.passRate === null ? "n/a" : `${Math.round(summary.totals.passRate * 100)}%`}</td>`,
         `<td class="num">${summary.totals.breaks}</td>`,
         `<td class="num">${summary.totals.breaks === 0 ? "n/a" : formatUsd(summary.totals.reworkCost)}</td>`,
+        `<td class="num">${esc(behaviorText(summary.totals))}</td>`,
         `<td class="num">${perChangeText(summary.totals)}</td>`,
       ].join("")}</tr>
     </tbody>
@@ -211,11 +214,13 @@ function timeline(rows: LedgerRow[]): string {
     const height = hasChange(row)
       ? Math.round(6 + (Math.log(1 + lines) / Math.log(1 + maxLines)) * 82)
       : 4;
-    const title = `Turn ${row.turn} · ${row.model} · ${STATUS_LABEL[status]} · +${row.linesAdded} −${row.linesRemoved}${row.backfilled === true ? " · backfilled" : ""}`;
+    const checked = isChecked(row);
+    const title = `Turn ${row.turn} · ${row.model} · ${STATUS_LABEL[status]} · +${row.linesAdded} −${row.linesRemoved}${row.backfilled === true ? " · backfilled" : ""}${checked ? " · checked" : ""}`;
     const backfilled = row.backfilled === true ? " backfilled" : "";
     return `<div class="tl-slot" role="listitem">
         <div class="tl-bar-area"><div class="tl-bar ${STATUS_CLASS[status]}${backfilled}" style="height:${height}px" title="${esc(title)}"></div></div>
         <span class="tl-label">${esc(TIMELINE_LABEL[status])}</span>
+        ${checked ? `<span class="tag checked">checked</span>` : ""}
         <span class="tl-turn">#${row.turn}</span>
         <span class="tl-code">${esc(codes.get(row.model) ?? "?")}</span>
       </div>`;
@@ -266,12 +271,84 @@ function breakChain(entry: BreakInfo, row: LedgerRow): string {
   return `${first} ${fix} Rework cost ${cost} (list-price estimate).`;
 }
 
+function isChecked(row: LedgerRow): boolean {
+  const status = row.behavior?.status;
+  return status === "same-so-far" || status === "differs";
+}
+
+function isSilentChange(row: LedgerRow): boolean {
+  return row.behavior?.status === "differs" && testsOf(row).status === "pass";
+}
+
+function behaviorDiffCount(row: LedgerRow): number {
+  const behavior = row.behavior;
+  if (behavior === undefined) return 0;
+  const fromFunctions = behavior.functions.reduce((sum, fn) => sum + fn.differences, 0);
+  return fromFunctions > 0 ? fromFunctions : behavior.differences.length;
+}
+
+function shortValue(value: unknown, max = 140): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
+  return text.length > max ? `${text.slice(0, max)}...` : text;
+}
+
+/** First stored example per function, then fill up to `limit` from the rest. */
+function exampleDifferences(row: LedgerRow, limit = 3): BehaviorDifference[] {
+  const stored = row.behavior?.differences ?? [];
+  const chosen: BehaviorDifference[] = [];
+  const seen = new Set<string>();
+  for (const difference of stored) {
+    if (chosen.length >= limit) break;
+    if (seen.has(difference.name)) continue;
+    seen.add(difference.name);
+    chosen.push(difference);
+  }
+  for (const difference of stored) {
+    if (chosen.length >= limit) break;
+    if (!chosen.includes(difference)) chosen.push(difference);
+  }
+  return chosen;
+}
+
+function silentChangeCard(row: LedgerRow): string {
+  const tests = testsOf(row);
+  const passed = tests.passed;
+  const failed = tests.failed;
+  const testsText =
+    passed !== null && failed !== null
+      ? `passed ${passed}/${passed + failed} tests`
+      : "passed the tests";
+  const total = behaviorDiffCount(row);
+  const inputs = row.behavior?.inputsTried ?? 0;
+  const examples = exampleDifferences(row);
+  const list =
+    examples.length === 0
+      ? ""
+      : `<ul class="diff-examples">${examples
+          .map(
+            (difference) =>
+              `<li><span class="mono">${esc(difference.file)} ${esc(difference.name)}(${esc(JSON.stringify(difference.args))})</span> before <span class="mono">${esc(shortValue(difference.before))}</span> after <span class="mono">${esc(shortValue(difference.after))}</span></li>`,
+          )
+          .join("")}</ul>`;
+  const stored = row.behavior?.differences.length ?? 0;
+  const note =
+    total > examples.length
+      ? `<p class="muted">Showing ${examples.length} of ${total} differences${stored < total ? ` (the ledger stores at most ${stored})` : ""}.</p>`
+      : "";
+  return `<article class="card silent">
+      <p class="chain">Turn ${row.turn} (${esc(row.model)}) ${esc(testsText)}, but behavior differs on ${total} of ${inputs} inputs${examples.length > 0 ? ":" : "."}</p>
+      ${list}
+      ${note}
+    </article>`;
+}
+
 function flaggedTurns(rows: LedgerRow[], breaks: BreakInfo[]): string {
-  if (breaks.length === 0) {
+  const silent = rows.filter(isSilentChange).sort((a, b) => a.turn - b.turn);
+  if (breaks.length === 0 && silent.length === 0) {
     return `<p class="empty">No turn broke the tests. Nothing to flag.</p>`;
   }
   const byTurn = new Map(rows.map((row) => [row.turn, row]));
-  const cards = breaks.map((entry) => {
+  const breakCards = breaks.map((entry) => {
     const row = byTurn.get(entry.turn);
     if (row === undefined) return "";
     const status = testsOf(row);
@@ -310,7 +387,8 @@ function flaggedTurns(rows: LedgerRow[], breaks: BreakInfo[]): string {
       ${output}
     </article>`;
   });
-  return cards.join("\n");
+  const silentCards = silent.map(silentChangeCard);
+  return [...breakCards, ...silentCards].join("\n");
 }
 
 const STYLE = `
@@ -447,6 +525,9 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
   white-space: nowrap;
 }
 .tag.backfilled { color: var(--muted); border: 1px dashed var(--dash); }
+.tag.checked { color: var(--text); border: 1px solid var(--line); }
+ul.diff-examples { margin: 6px 0 8px; padding-left: 20px; font-size: 14px; }
+ul.diff-examples li { padding: 2px 0; overflow-wrap: anywhere; }
 .backfill-note { color: var(--muted); font-size: 13px; margin-top: 10px; }
 .card {
   background: var(--surface);

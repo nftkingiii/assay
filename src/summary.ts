@@ -1,5 +1,5 @@
 import { analyze } from "./attribution.js";
-import { hasChange, readRows, testsOf } from "./ledger.js";
+import { hasChange, isGreen, readRows, testsOf } from "./ledger.js";
 import type { LedgerRow } from "./ledger.js";
 import { costOf, formatUsd, loadPrices } from "./prices.js";
 import type { PricesFile } from "./prices.js";
@@ -17,6 +17,12 @@ export interface ModelStats {
   reworkCost: number | null;
   totalCost: number | null;
   costPerPassingChange: number | null;
+  /** Turns checked with `assay check` (status same-so-far or differs). */
+  behaviorChecked: number;
+  /** Checked turns whose behavior differs. */
+  behaviorDiffers: number;
+  /** Turns that passed tests but whose behavior differs. */
+  silentChanges: number;
 }
 
 export interface PricedOnly {
@@ -52,6 +58,9 @@ interface Accumulator {
   breaks: number;
   costs: Array<number | null>;
   reworkCosts: Array<number | null>;
+  behaviorChecked: number;
+  behaviorDiffers: number;
+  silentChanges: number;
 }
 
 function sumOrUnknown(values: Array<number | null>): number | null {
@@ -79,6 +88,9 @@ function finalize(acc: Accumulator): ModelStats {
     totalCost,
     costPerPassingChange:
       totalCost === null || acc.passedChanges === 0 ? null : totalCost / acc.passedChanges,
+    behaviorChecked: acc.behaviorChecked,
+    behaviorDiffers: acc.behaviorDiffers,
+    silentChanges: acc.silentChanges,
   };
 }
 
@@ -95,6 +107,9 @@ export function summarize(rows: LedgerRow[], prices: PricesFile | null): Summary
     breaks: 0,
     costs: [],
     reworkCosts: [],
+    behaviorChecked: 0,
+    behaviorDiffers: 0,
+    silentChanges: 0,
   };
 
   const accFor = (model: string): Accumulator => {
@@ -109,6 +124,9 @@ export function summarize(rows: LedgerRow[], prices: PricesFile | null): Summary
         breaks: 0,
         costs: [],
         reworkCosts: [],
+        behaviorChecked: 0,
+        behaviorDiffers: 0,
+        silentChanges: 0,
       };
       byModel.set(model, acc);
     }
@@ -156,6 +174,20 @@ export function summarize(rows: LedgerRow[], prices: PricesFile | null): Summary
       totalsAcc.breaks += 1;
       totalsAcc.reworkCosts.push(entry.reworkCost);
     }
+
+    const behavior = row.behavior;
+    if (behavior !== undefined && (behavior.status === "same-so-far" || behavior.status === "differs")) {
+      acc.behaviorChecked += 1;
+      totalsAcc.behaviorChecked += 1;
+      if (behavior.status === "differs") {
+        acc.behaviorDiffers += 1;
+        totalsAcc.behaviorDiffers += 1;
+        if (isGreen(row)) {
+          acc.silentChanges += 1;
+          totalsAcc.silentChanges += 1;
+        }
+      }
+    }
   }
 
   const models = [...byModel.values()].map(finalize).sort((a, b) => b.turns - a.turns);
@@ -192,6 +224,14 @@ function perChangeText(stats: ModelStats): string {
   if (stats.passedChanges === 0) return "n/a";
   if (stats.costPerPassingChange === null) return "unknown";
   return formatUsd(stats.costPerPassingChange);
+}
+
+/** Behavior column: turns checked, turns with differences, silent changes. */
+export function behaviorText(stats: ModelStats): string {
+  if (stats.behaviorChecked === 0) return "not checked";
+  const parts = [`${stats.behaviorChecked} checked`, `${stats.behaviorDiffers} differs`];
+  if (stats.silentChanges > 0) parts.push(`${stats.silentChanges} silent`);
+  return parts.join(", ");
 }
 
 const RED = "\u001b[31m";
@@ -236,6 +276,7 @@ export function formatSummary(summary: Summary, options: SummaryFormatOptions = 
     "Pass rate",
     "Breaks",
     "Rework cost",
+    "Behavior",
     "Cost per passing change",
   ];
   const body = summary.models.map((stats) => [
@@ -245,6 +286,7 @@ export function formatSummary(summary: Summary, options: SummaryFormatOptions = 
     passRateText(stats),
     breaksText(stats.breaks),
     stats.breaks === 0 ? "n/a" : formatUsd(stats.reworkCost),
+    behaviorText(stats),
     perChangeText(stats),
   ]);
   const totalsRow = [
@@ -254,6 +296,7 @@ export function formatSummary(summary: Summary, options: SummaryFormatOptions = 
     passRateText(summary.totals),
     breaksText(summary.totals.breaks),
     summary.totals.breaks === 0 ? "n/a" : formatUsd(summary.totals.reworkCost),
+    behaviorText(summary.totals),
     perChangeText(summary.totals),
   ];
   const all = [...body, totalsRow];
@@ -323,6 +366,9 @@ export interface SummaryJsonModel {
   reworkCost: number | null;
   totalCost: number | null;
   costPerPassingChange: number | null;
+  behaviorChecked: number;
+  behaviorDiffers: number;
+  silentChanges: number;
 }
 
 export interface SummaryJson {
@@ -350,6 +396,9 @@ function modelJson(stats: ModelStats): SummaryJsonModel {
     reworkCost: stats.reworkCost,
     totalCost: stats.totalCost,
     costPerPassingChange: stats.costPerPassingChange,
+    behaviorChecked: stats.behaviorChecked,
+    behaviorDiffers: stats.behaviorDiffers,
+    silentChanges: stats.silentChanges,
   };
 }
 
