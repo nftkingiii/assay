@@ -238,10 +238,47 @@ test("a silent change card shows tests passed, inputs tried and before/after exa
     html,
     /Turn 8 \(deepseek-v4p1-flash-1214\) passed 35\/35 tests, but behavior differs on 3 of 260 inputs:/,
   );
-  assert.match(html, /src\.score\.ts|src\/score\.ts/);
-  assert.match(html, /score\(\[&quot;x&quot;\]\)/);
-  assert.match(html, /before <span class="mono">0\.72<\/span> after <span class="mono">0\.70<\/span>/);
+  assert.match(
+    html,
+    /<p class="diff-head"><span class="mono">src\/score\.ts score\(\[&quot;x&quot;\]\)<\/span><\/p>/,
+  );
+  assert.match(
+    html,
+    /<span class="diff-label">before<\/span><div class="mono diff-value" title="0\.72">0\.72<\/div>/,
+  );
+  assert.match(
+    html,
+    /<span class="diff-label">after<\/span><div class="mono diff-value" title="0\.70">0\.70<\/div>/,
+  );
+  assert.match(html, /class="diff-cols"/);
+  assert.match(html, /\.diff-cols \{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\)/);
   assert.match(html, /Showing 1 of 3 differences/);
+});
+
+test("long difference values are cut with an ellipsis and keep the full value in title", () => {
+  const long = "x".repeat(300);
+  const rows = [
+    makeRow(2, {
+      ...changed(),
+      tests: testResult("pass"),
+      behavior: {
+        status: "differs",
+        budgetSec: 20,
+        model: "glm-5p3-flash",
+        rounds: 1,
+        inputsTried: 5,
+        functions: [{ file: "src/a.ts", name: "f", inputsTried: 5, differences: 1 }],
+        differences: [{ file: "src/a.ts", name: "f", args: [], before: long, after: "ok" }],
+        tokens: { input: 1, output: 1 },
+        costUsd: 0,
+        at: "2026-12-16T00:00:00.000Z",
+      },
+    }),
+  ];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, new RegExp(`title="${long}"`));
+  assert.match(html, new RegExp(`>${"x".repeat(140)}…<`));
+  assert.match(html, /\.diff-value \{[^}]*overflow-wrap: anywhere/);
 });
 
 test("a turn that failed tests and differs is not a silent change card", () => {
@@ -267,7 +304,7 @@ test("a turn that failed tests and differs is not a silent change card", () => {
   assert.doesNotMatch(html, /but behavior differs/);
 });
 
-test("timeline marks checked turns with a checked text tag and the table has a behavior column", () => {
+test("timeline tags checked turns as checked · same or checked · differs and the table has numeric behavior columns", () => {
   const rows = [
     makeRow(1, {
       ...changed(),
@@ -285,13 +322,61 @@ test("timeline marks checked turns with a checked text tag and the table has a b
         at: "2026-12-16T00:00:00.000Z",
       },
     }),
-    makeRow(2, { ...changed(), tests: testResult("pass") }),
+    makeRow(2, {
+      ...changed(),
+      tests: testResult("pass"),
+      behavior: {
+        status: "differs",
+        budgetSec: 20,
+        model: "glm-5p3-flash",
+        rounds: 1,
+        inputsTried: 5,
+        functions: [{ file: "src/a.ts", name: "f", inputsTried: 5, differences: 1 }],
+        differences: [{ file: "src/a.ts", name: "f", args: [], before: "1", after: "2" }],
+        tokens: { input: 1, output: 1 },
+        costUsd: 0,
+        at: "2026-12-16T00:00:00.000Z",
+      },
+    }),
+    makeRow(3, { ...changed(), tests: testResult("pass") }),
   ];
   const html = buildReport(rows, prices, now);
-  assert.match(html, /<span class="tag checked">checked<\/span>/);
-  assert.equal((html.match(/class="tag checked"/g) ?? []).length, 1);
-  assert.match(html, /<th scope="col">Behavior<\/th>/);
-  assert.match(html, /1 checked, 0 differs/);
+  assert.match(html, /<span class="tag checked-same">checked · same<\/span>/);
+  assert.match(html, /<span class="tag checked-differs">checked · differs<\/span>/);
+  assert.equal((html.match(/class="tag checked-/g) ?? []).length, 2);
+  assert.match(html, /\.tag\.checked-same \{ color: var\(--pass-text\); background: var\(--pass-bg\); \}/);
+  assert.match(html, /\.tag\.checked-differs \{ color: var\(--fail-text\); background: var\(--fail-bg\); \}/);
+  assert.match(html, /<th scope="col">Checked · differs · silent<\/th>/);
+  assert.match(html, /<td class="num mono">2 · 1 · 1<\/td>/);
+  assert.match(html, /padding: 8px 6px/);
+});
+
+test("the verdict stamp adds a fifth silent changes figure and extends the sentence when turns were checked", () => {
+  const behavior = (status: "same-so-far" | "differs") => ({
+    status,
+    budgetSec: 20,
+    model: "glm-5p3-flash",
+    rounds: 1,
+    inputsTried: 10,
+    functions: [{ file: "src/a.ts", name: "f", inputsTried: 10, differences: status === "differs" ? 2 : 0 }],
+    differences: [],
+    tokens: { input: 1, output: 1 },
+    costUsd: 0,
+    at: "2026-12-16T00:00:00.000Z",
+  });
+  const rows = [
+    makeRow(1, { ...changed(), tests: testResult("pass"), behavior: behavior("differs") }),
+    makeRow(2, { ...changed(), tests: testResult("pass"), behavior: behavior("same-so-far") }),
+  ];
+  const html = buildReport(rows, prices, now);
+  assert.match(html, /class="figures five"/);
+  assert.match(html, /<span class="fig-num">1<\/span><span class="fig-label">silent changes<\/span>/);
+  assert.match(html, /2 of 2 passed the project's tests; 1 of 2 checked changes behave differently\./);
+  assert.match(html, /\.figures\.five \{ grid-template-columns: repeat\(5, minmax\(0, 1fr\)\); \}/);
+  // Without checked turns there is no fifth figure.
+  const plain = buildReport(ledgerWithBreak(), prices, now);
+  assert.doesNotMatch(plain, /class="figures five"/);
+  assert.doesNotMatch(plain, /silent changes/);
 });
 
 test("the config label is a muted line under the title", () => {

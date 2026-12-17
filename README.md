@@ -48,6 +48,7 @@ assay summary --json   # the same numbers as JSON, for CI
 assay doctor           # check the hook, CLI path, test command and model prices
 assay export --out <f> # scrubbed copy of the ledger for publishing
 assay report [--open]  # self-contained HTML report at .assay/report.html
+assay report --serve   # live report on 127.0.0.1 (see Live report view)
 assay explain <turn>   # ask Nexus Auto why a turn broke the tests
 assay check <turn>     # compare old and new behavior of changed functions
 ```
@@ -269,6 +270,32 @@ matched in canonical output; it does not prove the change is safe, and
 [docs/evidence/behavior-check.md](docs/evidence/behavior-check.md) for the
 measured runs, including every "no difference found" result and the
 regression test files.
+
+## Live report view
+
+```bash
+assay report --serve [--port 4173]
+```
+
+The server uses only `node:http`, binds to `127.0.0.1` only (never `0.0.0.0`),
+and renders the same report HTML as `assay report` freshly from the ledger on
+each request. `/version` returns the ledger's size and modified time. The
+served page (the static `.assay/report.html` stays exactly as it is, with no
+live script) checks `/version` every 2 seconds and swaps in a new report when
+it changes, keeping the scroll position. It marks the newest turn with a thin
+gold outline for a few seconds (no animation libraries; respects
+`prefers-reduced-motion`) and shows `Live: updated <time>` in the header, or
+`Live: disconnected` if `/version` stops answering. Ctrl+C stops it cleanly.
+
+To view it from your laptop through an SSH tunnel:
+
+```bash
+ssh -L 4173:localhost:4173 <your usual ssh target>
+# or
+gcloud compute ssh testbench -- -L 4173:localhost:4173
+```
+
+Then open `http://localhost:4173` on the laptop.
 
 ## Real use
 

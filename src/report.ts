@@ -8,7 +8,7 @@ import type { BehaviorDifference, LedgerRow, TestResult, TestStatus } from "./le
 import { readConfig } from "./config.js";
 import { formatUsd, loadPrices } from "./prices.js";
 import type { PricesFile } from "./prices.js";
-import { behaviorText, pricedOnlyLine, summarize } from "./summary.js";
+import { pricedOnlyLine, summarize } from "./summary.js";
 import type { ModelStats, Summary } from "./summary.js";
 
 function esc(value: string): string {
@@ -61,7 +61,11 @@ function answerSentence(summary: Summary): string {
 
   const parts: string[] = [];
   parts.push(`${plural(totals.changes, "change")} recorded across ${plural(totals.turns, "turn")}.`);
-  parts.push(`${totals.passedChanges} of ${totals.changes} passed the project's tests.`);
+  const behaviorNote =
+    totals.behaviorChecked > 0
+      ? `; ${totals.silentChanges} of ${totals.behaviorChecked} checked changes behave differently`
+      : "";
+  parts.push(`${totals.passedChanges} of ${totals.changes} passed the project's tests${behaviorNote}.`);
   if (totals.breaks > 0) {
     const cost =
       totals.reworkCost === null ? "an unknown cost" : `${formatUsd(totals.reworkCost)}`;
@@ -87,10 +91,11 @@ function figure(value: string, label: string): string {
 }
 
 function verdictStamp(summary: Summary): string {
+  const hasBehavior = summary.totals.behaviorChecked > 0;
   const figures =
     summary.totals.turns === 0
       ? ""
-      : `<div class="figures">
+      : `<div class="figures${hasBehavior ? " five" : ""}">
       ${figure(String(summary.totals.changes), "changes")}
       ${figure(
         summary.totals.passRate === null ? "n/a" : `${Math.round(summary.totals.passRate * 100)}%`,
@@ -98,6 +103,7 @@ function verdictStamp(summary: Summary): string {
       )}
       ${figure(String(summary.totals.breaks), "breaks")}
       ${figure(perChangeText(summary.totals), "cost per passing change")}
+      ${hasBehavior ? figure(String(summary.totals.silentChanges), "silent changes") : ""}
     </div>`;
   const pricedOnly =
     summary.pricedOnly === null
@@ -119,7 +125,7 @@ function modelTable(summary: Summary): string {
     "Pass rate",
     "Breaks",
     "Rework cost",
-    "Behavior",
+    "Checked · differs · silent",
     "Cost per passing change",
   ];
   const cell = (stats: ModelStats): string => {
@@ -132,7 +138,7 @@ function modelTable(summary: Summary): string {
       <td class="num">${rate}</td>
       <td class="num">${stats.breaks}</td>
       <td class="num">${rework}</td>
-      <td class="num">${esc(behaviorText(stats))}</td>
+      <td class="num mono">${stats.behaviorChecked} · ${stats.behaviorDiffers} · ${stats.silentChanges}</td>
       <td class="num">${perChangeText(stats)}</td>
     </tr>`;
   };
@@ -148,7 +154,7 @@ function modelTable(summary: Summary): string {
         `<td class="num">${summary.totals.passRate === null ? "n/a" : `${Math.round(summary.totals.passRate * 100)}%`}</td>`,
         `<td class="num">${summary.totals.breaks}</td>`,
         `<td class="num">${summary.totals.breaks === 0 ? "n/a" : formatUsd(summary.totals.reworkCost)}</td>`,
-        `<td class="num">${esc(behaviorText(summary.totals))}</td>`,
+        `<td class="num mono">${summary.totals.behaviorChecked} · ${summary.totals.behaviorDiffers} · ${summary.totals.silentChanges}</td>`,
         `<td class="num">${perChangeText(summary.totals)}</td>`,
       ].join("")}</tr>
     </tbody>
@@ -214,13 +220,25 @@ function timeline(rows: LedgerRow[]): string {
     const height = hasChange(row)
       ? Math.round(6 + (Math.log(1 + lines) / Math.log(1 + maxLines)) * 82)
       : 4;
-    const checked = isChecked(row);
-    const title = `Turn ${row.turn} · ${row.model} · ${STATUS_LABEL[status]} · +${row.linesAdded} −${row.linesRemoved}${row.backfilled === true ? " · backfilled" : ""}${checked ? " · checked" : ""}`;
+    const behaviorStatus = row.behavior?.status;
+    const behaviorTag =
+      behaviorStatus === "differs"
+        ? `<span class="tag checked-differs">checked · differs</span>`
+        : behaviorStatus === "same-so-far"
+          ? `<span class="tag checked-same">checked · same</span>`
+          : "";
+    const behaviorTitle =
+      behaviorStatus === "differs"
+        ? " · checked · differs"
+        : behaviorStatus === "same-so-far"
+          ? " · checked · same"
+          : "";
+    const title = `Turn ${row.turn} · ${row.model} · ${STATUS_LABEL[status]} · +${row.linesAdded} −${row.linesRemoved}${row.backfilled === true ? " · backfilled" : ""}${behaviorTitle}`;
     const backfilled = row.backfilled === true ? " backfilled" : "";
-    return `<div class="tl-slot" role="listitem">
+    return `<div class="tl-slot" role="listitem" data-turn="${row.turn}">
         <div class="tl-bar-area"><div class="tl-bar ${STATUS_CLASS[status]}${backfilled}" style="height:${height}px" title="${esc(title)}"></div></div>
         <span class="tl-label">${esc(TIMELINE_LABEL[status])}</span>
-        ${checked ? `<span class="tag checked">checked</span>` : ""}
+        ${behaviorTag}
         <span class="tl-turn">#${row.turn}</span>
         <span class="tl-code">${esc(codes.get(row.model) ?? "?")}</span>
       </div>`;
@@ -271,11 +289,6 @@ function breakChain(entry: BreakInfo, row: LedgerRow): string {
   return `${first} ${fix} Rework cost ${cost} (list-price estimate).`;
 }
 
-function isChecked(row: LedgerRow): boolean {
-  const status = row.behavior?.status;
-  return status === "same-so-far" || status === "differs";
-}
-
 function isSilentChange(row: LedgerRow): boolean {
   return row.behavior?.status === "differs" && testsOf(row).status === "pass";
 }
@@ -287,9 +300,13 @@ function behaviorDiffCount(row: LedgerRow): number {
   return fromFunctions > 0 ? fromFunctions : behavior.differences.length;
 }
 
+function fullValue(value: unknown): string {
+  return typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
+}
+
 function shortValue(value: unknown, max = 140): string {
-  const text = typeof value === "string" ? value : JSON.stringify(value) ?? String(value);
-  return text.length > max ? `${text.slice(0, max)}...` : text;
+  const text = fullValue(value);
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 /** First stored example per function, then fill up to `limit` from the rest. */
@@ -325,10 +342,17 @@ function silentChangeCard(row: LedgerRow): string {
     examples.length === 0
       ? ""
       : `<ul class="diff-examples">${examples
-          .map(
-            (difference) =>
-              `<li><span class="mono">${esc(difference.file)} ${esc(difference.name)}(${esc(JSON.stringify(difference.args))})</span> before <span class="mono">${esc(shortValue(difference.before))}</span> after <span class="mono">${esc(shortValue(difference.after))}</span></li>`,
-          )
+          .map((difference) => {
+            const beforeFull = fullValue(difference.before);
+            const afterFull = fullValue(difference.after);
+            return `<li class="diff-example">
+        <p class="diff-head"><span class="mono">${esc(difference.file)} ${esc(difference.name)}(${esc(JSON.stringify(difference.args))})</span></p>
+        <div class="diff-cols">
+          <div class="diff-col"><span class="diff-label">before</span><div class="mono diff-value" title="${esc(beforeFull)}">${esc(shortValue(difference.before))}</div></div>
+          <div class="diff-col"><span class="diff-label">after</span><div class="mono diff-value" title="${esc(afterFull)}">${esc(shortValue(difference.after))}</div></div>
+        </div>
+      </li>`;
+          })
           .join("")}</ul>`;
   const stored = row.behavior?.differences.length ?? 0;
   const note =
@@ -452,6 +476,7 @@ p { margin: 0 0 8px; }
   border-top: 1px solid var(--line);
   padding-top: 14px;
 }
+.figures.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .figure { display: grid; gap: 2px; min-width: 0; }
 .fig-num {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -462,9 +487,9 @@ p { margin: 0 0 8px; }
 .fig-label { font-size: 13px; color: var(--muted); }
 .priced-only { font-size: 14px; color: var(--muted); margin: 0; }
 .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; }
-table { border-collapse: collapse; width: 100%; min-width: 640px; }
-th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-thead th { font-size: 13px; color: var(--muted); font-weight: 600; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 14px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+thead th { font-size: 12px; color: var(--muted); font-weight: 600; }
 tbody th { font-weight: 500; }
 td.num, th.num { text-align: right; }
 tr.total th, tr.total td { font-weight: 600; border-top: 1px solid var(--line); }
@@ -525,9 +550,23 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
   white-space: nowrap;
 }
 .tag.backfilled { color: var(--muted); border: 1px dashed var(--dash); }
-.tag.checked { color: var(--text); border: 1px solid var(--line); }
-ul.diff-examples { margin: 6px 0 8px; padding-left: 20px; font-size: 14px; }
-ul.diff-examples li { padding: 2px 0; overflow-wrap: anywhere; }
+.tag.checked-same { color: var(--pass-text); background: var(--pass-bg); }
+.tag.checked-differs { color: var(--fail-text); background: var(--fail-bg); }
+ul.diff-examples { list-style: none; margin: 10px 0 8px; padding: 0; display: grid; gap: 10px; }
+.diff-example { border-top: 1px solid var(--line); padding-top: 8px; }
+.diff-head { margin: 0 0 4px; font-size: 14px; overflow-wrap: anywhere; }
+.diff-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+.diff-col { padding: 8px 10px; min-width: 0; }
+.diff-col + .diff-col { border-left: 1px solid var(--line); }
+.diff-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.diff-value { font-size: 13px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-status { font-size: 13px; }
+.tl-slot.is-new { outline: 2px solid var(--gold); outline-offset: 2px; }
 .backfill-note { color: var(--muted); font-size: 13px; margin-top: 10px; }
 .card {
   background: var(--surface);
@@ -558,7 +597,7 @@ a { color: var(--gold); }
 @media (max-width: 767px) {
   body { padding: 16px 12px 40px; }
   .page { gap: 24px; }
-  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .figures, .figures.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bar-row { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -566,12 +605,93 @@ a { color: var(--gold); }
 }
 `;
 
+const LIVE_SCRIPT = `
+(function () {
+  var last = null;
+  var maxTurn = 0;
+  var wasDisconnected = false;
+  function newest() {
+    var best = null;
+    var bestTurn = -1;
+    document.querySelectorAll('.tl-slot[data-turn]').forEach(function (slot) {
+      var turn = Number(slot.getAttribute('data-turn'));
+      if (turn > bestTurn) { bestTurn = turn; best = slot; }
+    });
+    return { slot: best, turn: bestTurn };
+  }
+  function markNewest() {
+    document.querySelectorAll('.tl-slot.is-new').forEach(function (el) { el.classList.remove('is-new'); });
+    var n = newest();
+    if (n.slot) {
+      var slot = n.slot;
+      slot.classList.add('is-new');
+      setTimeout(function () { slot.classList.remove('is-new'); }, 4000);
+    }
+    maxTurn = n.turn;
+  }
+  function setStatus(text) {
+    var el = document.getElementById('live-status');
+    if (el) el.textContent = text;
+  }
+  function timeText() {
+    var d = new Date();
+    function p(n) { return String(n).padStart(2, '0'); }
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  async function check() {
+    try {
+      var res = await fetch('/version', { cache: 'no-store' });
+      if (!res.ok) throw new Error('bad status');
+      var version = await res.json();
+      var key = version.size + ':' + version.mtimeMs;
+      var changed = last !== null && key !== last;
+      if (last === null) {
+        last = key;
+        setStatus('Live: updated ' + timeText());
+        wasDisconnected = false;
+        markNewest();
+        return;
+      }
+      if (changed) {
+        last = key;
+        var pageRes = await fetch(location.pathname + location.search, { cache: 'no-store' });
+        if (!pageRes.ok) throw new Error('bad page');
+        var html = await pageRes.text();
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var freshPage = doc.querySelector('.page');
+        var currentPage = document.querySelector('.page');
+        if (freshPage && currentPage) {
+          var y = window.scrollY;
+          var wraps = Array.from(document.querySelectorAll('.table-wrap, .timeline-wrap'));
+          var lefts = wraps.map(function (w) { return w.scrollLeft; });
+          currentPage.innerHTML = freshPage.innerHTML;
+          wraps.forEach(function (w, i) { if (lefts[i]) w.scrollLeft = lefts[i]; });
+          window.scrollTo(0, y);
+          var n = newest();
+          if (n.turn > maxTurn) markNewest();
+        }
+        setStatus('Live: updated ' + timeText());
+      } else if (wasDisconnected) {
+        setStatus('Live: updated ' + timeText());
+      }
+      wasDisconnected = false;
+    } catch (error) {
+      wasDisconnected = true;
+      setStatus('Live: disconnected');
+    }
+  }
+  setInterval(check, 2000);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check);
+  else check();
+})();`;
+
 export function buildReport(
   rows: LedgerRow[],
   prices: PricesFile | null,
   generatedAt: Date,
   repoName = "repository",
   label: string | null = null,
+  live = false,
 ): string {
   const ordered = [...rows].sort((a, b) => a.turn - b.turn);
   const summary = summarize(ordered, prices);
@@ -601,6 +721,7 @@ export function buildReport(
     <h1>Assay report</h1>
     ${label === null ? "" : `<p class="sub report-label">${esc(label)}</p>`}
     <p class="sub">${esc(repoName)} · ${esc(date)} · ${plural(ordered.length, "turn")}</p>
+    ${live ? `<p class="sub live-status" id="live-status">Live: updated ${esc(generatedAt.toTimeString().slice(0, 8))}</p>` : ""}
   </header>
 
   ${verdictStamp(summary)}
@@ -628,6 +749,7 @@ export function buildReport(
     <p>${esc(backfilled)}</p>
   </footer>
 </div>
+${live ? `<script>${LIVE_SCRIPT}</script>` : ""}
 </body>
 </html>
 `;
