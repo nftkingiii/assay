@@ -130,8 +130,49 @@ deepseek-v4p1-flash-1214, all rounds from the new runs, median and range;
 rounds served by any other model are excluded and counted."
 
 New speed runs: assay turn 3, one auto and one firerouter run,
-`--budget 90 --max-usd 0.50`, twice (4 runs). Results are appended below after
-the runs.
+`--budget 90 --max-usd 0.50`, twice (4 runs). All four stopped on budget, none
+on cost.
+
+| Run | Requested | Models served (rounds) | Rounds | Inputs tried | Differences | Tokens in/out | Cost (list-price estimate) | Wall ms |
+|---|---|---|---|---|---|---|---|---|
+| 1 | auto | deepseek-v4p1-flash-1214-ultrafast (14), glm-5p3 (9) | 23 | 213 | 0 | 57669 / 37764 | $0.2123 | 90951 |
+| 2 | firerouter | glm-5p3 (9), deepseek-v4p1-flash-1214 (5) | 14 | 99 | 0 | 34350 / 10642 | unknown (estimated $0.0574; cap spend $0.0752) | 90966 |
+| 3 | auto repeat | deepseek-v4p1-flash-1214-ultrafast (21), glm-5p3 (6) | 27 | 230 | 0 | 68846 / 37763 | $0.2030 | 90987 |
+| 4 | firerouter repeat | glm-5p3 (12), deepseek-v4p1-flash-1214 (4) | 16 | 82 | 0 | 38728 / 7628 | unknown (estimated $0.0390; cap spend $0.0513) | 91091 |
+
+Per-round generation time, all rounds from these four runs, per the rule:
+
+| Served model | Rounds | Median ms | Range ms |
+|---|---|---|---|
+| deepseek-v4p1-flash-1214-ultrafast | 35 | 3844 | 1703-6906 |
+| deepseek-v4p1-flash-1214 | 9 | 12705 | 7100-22405 |
+| glm-5p3 (excluded and counted) | 36 | - | - |
+
+The measured medians and ranges above are for these rounds only (35 Ultra-fast
+rounds and 9 standard rounds); no broader claim is made from them. The 36
+glm-5p3 rounds are excluded and counted as the rule requires.
 
 Real re-runs: assay turns 2, 6, 8 and 14 with the same
-`--budget 20 --max-usd 0.07`. Results are appended below after the runs.
+`--budget 20 --max-usd 0.07`. All four ran to a result (none status error).
+
+| Turn | Status | Rounds | Inputs tried | Differences | Functions checked (inputs / differences) | Models served | Tokens in/out | Cost (list-price estimate) | Stopped by |
+|---|---|---|---|---|---|---|---|---|---|
+| 2 | differs | 5 | 39 | 36 | init 39/36 | deepseek-v4p1-flash-1214-ultrafast, glm-5p3 | 17599 / 5335 | $0.0396 | budget |
+| 6 | differs | 5 | 40 | 36 | init 20/16, loadPrices 20/20, formatSummary 0/0 | deepseek-v4p1-flash-1214-ultrafast, glm-5p3 | 11069 / 8714 | $0.0521 | budget |
+| 8 | differs | 5 | 22 | 18 | init 20/16, noChangeTests 1/1, pendingTests 1/1 (readConfig, buildReport, writeReport, formatSummary, runSummary, runTestsForTurn: 0 inputs) | deepseek-v4p1-flash-1214-ultrafast | 9208 / 10738 | $0.0621 | budget |
+| 14 | differs | 4 | 20 | 15 | init 20/15 (createCheckpoint, formatSummary, summarize, summaryToJson: 0 inputs) | deepseek-v4p1-flash-1214-ultrafast | 10283 / 14664 | $0.0825 | cost |
+
+Re-run differences with examples (paths shown as `<root>` by the fix):
+- assay turn 2, `init`: before output had no `prices:` line; after output adds
+  `  prices: no prices.default.json found next to the CLI; costs will be unknown until .assay/prices.json exists`. Example input `[["--test","npm test"],{}]`. 36 of 39 inputs differ.
+- assay turn 6, `init`: before says `prices: no prices.default.json found...`;
+  after says `  prices: kept the existing .assay/prices.json`. Example input `[["--test",""],{}]`. Also `loadPrices` differed on 20 of 20 inputs (not shown in the capped ledger list).
+- assay turn 8, `init`: before output has no `label:` line; after adds `  label:  my label` (input `[["--test","npm test","--label","my label"]]`). `noChangeTests` and `pendingTests` each differed on 1 of 1 input.
+- assay turn 14, `init`: after output adds `  baseline: none (not a git repo)` (input `[["--test",""]]`). 15 of 20 inputs differ.
+- The ledger `differences` array is capped at 10 and is filled in target order, so the stored examples for turns 6, 8 and 14 are all `init`; the per-function counts for `loadPrices`, `noChangeTests` and `pendingTests` are recorded, but their individual before/after examples were not stored.
+- Remaining differences are output-line differences and side-effect state (`init` writes files in its temp tree, and earlier calls in the same side affect later calls); temp-root and argv path noise is gone (`<root>` appears in both sides).
+
+New runs total (list-price estimate): speed runs $0.5419 (includes $0.0965
+estimated for unpriced standard-model rounds) + real re-runs $0.2362 = $0.7781.
+Cumulative add-on spending including all earlier runs: about $3.12 of the $5
+week limit (total spend, list-price estimates, not per passing change).
